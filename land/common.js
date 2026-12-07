@@ -1,11 +1,11 @@
     // ==========================================
     // [데이터 수정 영역] 아래 항목만 수정해서 사용하세요!
     // ==========================================
-    const lastUpdated = "기준일: 2026.11.26 21:56 업데이트";
+    const lastUpdated = "기준일: 2026.12.07 16:44 업데이트";
 
     const listData = [
         {
-            title: "시세표 및 다운가능 링크",
+            title: "전국 시세표 및 다운가능 링크",
             url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: true
