@@ -4,18 +4,25 @@
     const lastUpdated = "기준일: 2026.12.07 16:44 업데이트";
 
     const listData = [
-        {
-            title: "전국 시세표 및 다운가능 링크",
-            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
+         {
+            title: "수도권 실시간 조회 전용 링크",
+            url: "https://kdk0781.github.io/kb/map/?k=EEYOJxFSTm4KAQMEbxlwFllRX25NUh0xUVxHUjpnIVUYRlE5ABwHOk8",
             period: "2026.11.26 ~ 2027.05.26",
-            downloadable: true
+            downloadable: false
         },
         {
-            title: "실시간 조회 전용 링크",
+            title: "전국 실시간 조회 전용 링크",
             url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEbRZ3FFJSXm1NUh0xUVxHUjpnIVUYRlE5ABwHOh4SU1ozTjdzHAVJZQcRGCxXHBBSOlE1VxJGUTkAHAc6HhJWUyxVMkwSKwUWDwMAPl5cEAw5QCxQDhk",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: false
+        },
+        {
+            title: "시세표 및 다운가능 링크",
+            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
+            period: "2026.11.26 ~ 2027.05.26",
+            downloadable: true
         }
+        
     ];
     // ==========================================
 
