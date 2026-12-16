@@ -16,8 +16,8 @@ const r = {
     base: {
         mor5:    4.01,
         mor2:    4.00,
-        ncofix:  3.62,
-        scofix:  2.93,
+        ncofix:  3.74,
+        scofix:  3.02,
         primeOn: 1.10,
         primeOff:0.90
     },
