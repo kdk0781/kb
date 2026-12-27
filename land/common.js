@@ -6,7 +6,7 @@
     const listData = [
          {
             title: "수도권 조회 전용 링크",
-            url: "https://kdk0781.github.io/kb/map/?k=EEYOJxFSTm4KAQMEbxlwFllRX25NUh0xUVxHUjpnIVUYRlE5ABwHOk8",
+            url: "https://kdk0781.github.io/Apt/?k=EEYYPA4AEX0IElFXL0g0QgdGR30ECAR9CAEKB24VcBRTUF1tV0RYfVteUVoqRSVlChIYfVsEBipXHBBXM00vVDsTCn1bFhUzQVUeFDtEMFYfHUllBxEYLFccEFI6UjRRBB0kMSgeBytTXF4UZUchTxgBFg",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: false
         },
@@ -17,7 +17,13 @@
             downloadable: false
         },
         {
-            title: "시세표 및 다운가능 링크",
+            title: "수도권 다운가능 링크",
+            url: "https://kdk0781.github.io/Apt/?k=EEYYPA4AEX0IElFXL0g0QgdGR30ECAR9CAEKB24VcBRSVFJuVkFYfVteUVoqRSVlChIYfVsEBipXHBBXM00vVDsTCn1bBAYqVxwQUjpRNVcSRlE5ABwHOh4SVlMsVTJMEisFFg8DAD5eXBAMOUAsUA4Z",
+            period: "2026.11.26 ~ 2027.05.26",
+            downloadable: true
+        },
+        {
+            title: "전국 다운가능 링크",
             url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: true
