@@ -15,7 +15,7 @@ const APP_VERSION = 'kb-interest-v6';
 const r = {
     base: {
         mor5:    3.89,
-        mor2:    3.89,
+        mor2:    3.82,
         ncofix:  3.74,
         scofix:  3.02,
         primeOn: 1.10,
