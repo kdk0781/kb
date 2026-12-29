@@ -18,7 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
         { title: "국민은행 부수거래1", url: "../check.html" },
         { title: "국민은행 부수거래2", url: "../kb_check.html" },
         { title: "담보,전세 금리", url: "../interest/index.html" },
-        { title: "시세표", url: "../map/index.html" }
+        { title: "시세표", url: "../land/index.html" }
     ];
 
     // 2. 리스트를 렌더링하는 함수
