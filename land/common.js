@@ -4,15 +4,10 @@
     const lastUpdated = "기준일: 2026.12.27 17:53 업데이트";
 
     const listData = [
+        /*
          {
             title: "수도권 조회",
             url: "https://kdk0781.github.io/Apt/?k=EEYYPA4AEX0IElFXL0g0QgdGR30ECAR9CAEKB24VcBRTUF1tV0RYfVteUVoqRSVlChIYfVsEBipXHBBXM00vVDsTCn1bFhUzQVUeFDtEMFYfHUllBxEYLFccEFI6UjRRBB0kMSgeBytTXF4UZUchTxgBFg",
-            period: "2026.11.26 ~ 2027.05.26",
-            downloadable: false
-        },
-        {
-            title: "전국 조회",
-            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEbRZ3FFJSXm1NUh0xUVxHUjpnIVUYRlE5ABwHOh4SU1ozTjdzHAVJZQcRGCxXHBBSOlE1VxJGUTkAHAc6HhJWUyxVMkwSKwUWDwMAPl5cEAw5QCxQDhk",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: false
         },
@@ -22,8 +17,15 @@
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: true
         },
+        */
         {
-            title: "전국 다운",
+            title: "조회만 가능",
+            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEbRZ3FFJSXm1NUh0xUVxHUjpnIVUYRlE5ABwHOh4SU1ozTjdzHAVJZQcRGCxXHBBSOlE1VxJGUTkAHAc6HhJWUyxVMkwSKwUWDwMAPl5cEAw5QCxQDhk",
+            period: "2026.11.26 ~ 2027.05.26",
+            downloadable: false
+        },
+        {
+            title: "앱으로 설치 가능",
             url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
             period: "2026.11.26 ~ 2027.05.26",
             downloadable: true
