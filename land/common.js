@@ -1,7 +1,7 @@
     // ==========================================
     // [데이터 수정 영역] 아래 항목만 수정해서 사용하세요!
     // ==========================================
-    const lastUpdated = "기준일: 2026.12.29 18:53 업데이트";
+    const lastUpdated = "기준일: 2026.12.30 23:34 업데이트";
 
     const listData = [
         /*
@@ -20,14 +20,14 @@
         */
         {
             title: "조회만 가능",
-            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEbRZ3FFJSXm1NUh0xUVxHUjpnIVUYRlE5ABwHOh4SU1ozTjdzHAVJZQcRGCxXHBBSOlE1VxJGUTkAHAc6HhJWUyxVMkwSKwUWDwMAPl5cEAw5QCxQDhk",
-            period: "2026.11.26 ~ 2027.05.26",
+            url: "https://kdk0781.github.io/Apt/?k=EEYYPA4AEX0IElxXK0gvTRwNDzpDXFY6SkAQDG4ZcBVfVVxtUUNBagQcEFI6UTVXEkZROQAcBzoeElNaM043cxwFSWUHERgsVxwQXzFCLFYPAS0-FwNWZUZCR1NzAzNLBBM5PhUVB30IVlNaLERsAQ8BGCsTHw0QXHlcRStALE9JXg0-DQMRIg",
+            period: "2026.12.30 ~ 2027.03.30",
             downloadable: false
         },
         {
             title: "앱으로 설치 가능",
-            url: "https://kdk0781.github.io/Apt/?k=EEYOJxFSTm4KAQMEaxh2EF1QWG1NUh0xUVxHUjpnIVUYRlErEwURcxBRXlowVhBUCkZRKxMFEXMQVFdGKlU5AVECCjMSFVh9VlVBQi1OOWwFLQUsFREYMxAKVFczUiVe",
-            period: "2026.11.26 ~ 2027.05.26",
+            url: "https://kdk0781.github.io/Apt/?k=EEYYPA4AEX0IElxXK0gvTRwNDzpDXFY6SkAQDG4ZcBVfVVxtVEBMawIcEFI6UTVXEkZROQAcBzoeElNaM043cxwFSWUVAgE6HhJbWDxNNUcOIgopElJOK0BFVxp9UihMHDYKKwQDVmVUUV5FOg1iRw4XHy0OCTsxe15BQj5NLAFRAgozEhUJ",
+            period: "2026.11.26 ~ 2027.03.30",
             downloadable: true
         }
         
