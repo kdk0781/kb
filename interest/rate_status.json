@@ -1,12 +1,134 @@
 {
-  "state": "manual_initial",
-  "rate_revision": "manual-v11",
-  "checked_at": null,
-  "disclosure_date": null,
-  "expected_sources": 8,
-  "collected_fields": 0,
+  "state": "manual_validated",
+  "source_mode": "manual_csv",
+  "checked_at": "2027-01-01T00:45:48+09:00",
+  "disclosure_date": "2027-01-01",
+  "rate_revision": "3f7e93c1cb458491",
+  "collected_fields": 29,
   "validated_fields": 0,
+  "manual_validated_fields": 29,
   "expected_fields": 29,
   "manual_fields": 6,
-  "note": "오피스텔 4개 가산 및 담보 변동형 개별 가산 미확인; 기존 값 보존"
+  "official_discount_observations": {
+    "mort": {
+      "m5": "1.40",
+      "m5v": "1.40",
+      "n6": "1.40",
+      "n12": "1.40",
+      "s6": "1.40",
+      "s12": "1.40"
+    },
+    "hf_fixed": {
+      "m2": "1.40"
+    },
+    "hf_variable": {
+      "n6": "1.40",
+      "n12": "1.40",
+      "s6": "1.40",
+      "s12": "1.40"
+    },
+    "hug_fixed": {
+      "m2": "1.40"
+    },
+    "hug_variable": {
+      "n6": "1.40",
+      "n12": "1.40",
+      "s6": "1.40",
+      "s12": "1.40"
+    },
+    "sgi_fixed": {
+      "m2": "1.40"
+    },
+    "sgi_variable": {
+      "n6": "1.40",
+      "n12": "1.40",
+      "s6": "1.40",
+      "s12": "1.40"
+    },
+    "office": {
+      "n6": "0.90",
+      "n12": "0.90",
+      "s6": "0.90",
+      "s12": "0.90"
+    }
+  },
+  "verified_values": {
+    "base": {
+      "mor2": 3.82,
+      "mor5": 3.89,
+      "ncofix": 3.74,
+      "scofix": 3.02
+    },
+    "add": {
+      "mort": {
+        "m5": 2.17,
+        "m5v": 2.17,
+        "n6": 2.63,
+        "n12": 2.81,
+        "s6": 3.25,
+        "s12": 3.21
+      },
+      "hf": {
+        "m2": 2.03,
+        "n6": 2.55,
+        "n12": 2.65,
+        "s6": 3.18,
+        "s12": 3.09
+      },
+      "hug": {
+        "m2": 2.09,
+        "n6": 2.55,
+        "n12": 2.65,
+        "s6": 3.18,
+        "s12": 3.09
+      },
+      "sgi": {
+        "m2": 2.4,
+        "n6": 2.56,
+        "n12": 2.67,
+        "s6": 3.18,
+        "s12": 3.09
+      },
+      "office": {
+        "n6": 2.63,
+        "n12": 2.96,
+        "s6": 3.25,
+        "s12": 3.21
+      }
+    }
+  },
+  "sources": {
+    "mort": {
+      "url": "https://obank.kbstar.com/quics?page=C103557&cc=b104363:b104516&isNew=N&prcode=LN20001160&QSL=F",
+      "date": "2027-01-01"
+    },
+    "hf_fixed": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001331&QSL=F",
+      "date": "2027-01-01"
+    },
+    "hf_variable": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000026&QSL=F",
+      "date": "2027-01-01"
+    },
+    "hug_fixed": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001332&QSL=F",
+      "date": "2027-01-01"
+    },
+    "hug_variable": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000064&QSL=F",
+      "date": "2027-01-01"
+    },
+    "sgi_fixed": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001333&QSL=F",
+      "date": "2027-01-01"
+    },
+    "sgi_variable": {
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000041&QSL=F",
+      "date": "2027-01-01"
+    },
+    "office": {
+      "url": "https://obank.kbstar.com/quics?page=C103557&cc=b104363:b104516&isNew=N&prcode=LN20001162&QSL=F",
+      "date": "2027-01-01"
+    }
+  }
 }

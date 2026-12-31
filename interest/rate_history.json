@@ -1,1 +1,210 @@
-[]
+[
+  {
+    "at": "2027-01-01T00:45:48+09:00",
+    "disclosure_date": "2027-01-01",
+    "changes": [
+      {
+        "key": "add.mort.m5v",
+        "before": null,
+        "after": 2.17
+      },
+      {
+        "key": "add.hf.m2",
+        "before": 2.04,
+        "after": 2.03
+      },
+      {
+        "key": "add.hf.n12",
+        "before": 2.61,
+        "after": 2.65
+      },
+      {
+        "key": "add.hf.n6",
+        "before": 2.49,
+        "after": 2.55
+      },
+      {
+        "key": "add.hf.s12",
+        "before": 3.04,
+        "after": 3.09
+      },
+      {
+        "key": "add.hf.s6",
+        "before": 3.12,
+        "after": 3.18
+      },
+      {
+        "key": "add.hug.m2",
+        "before": 2.1,
+        "after": 2.09
+      },
+      {
+        "key": "add.hug.n12",
+        "before": 2.61,
+        "after": 2.65
+      },
+      {
+        "key": "add.hug.n6",
+        "before": 2.49,
+        "after": 2.55
+      },
+      {
+        "key": "add.hug.s12",
+        "before": 3.04,
+        "after": 3.09
+      },
+      {
+        "key": "add.hug.s6",
+        "before": 3.12,
+        "after": 3.18
+      },
+      {
+        "key": "add.sgi.n12",
+        "before": 2.63,
+        "after": 2.67
+      },
+      {
+        "key": "add.sgi.n6",
+        "before": 2.5,
+        "after": 2.56
+      },
+      {
+        "key": "add.sgi.s12",
+        "before": 3.04,
+        "after": 3.09
+      },
+      {
+        "key": "add.sgi.s6",
+        "before": 3.12,
+        "after": 3.18
+      },
+      {
+        "key": "add.office.n12",
+        "before": null,
+        "after": 2.96
+      },
+      {
+        "key": "add.office.n6",
+        "before": null,
+        "after": 2.63
+      },
+      {
+        "key": "add.office.s12",
+        "before": null,
+        "after": 3.21
+      },
+      {
+        "key": "add.office.s6",
+        "before": null,
+        "after": 3.25
+      }
+    ],
+    "source_mode": "manual_csv",
+    "previous": {
+      "base": {
+        "mor5": 3.89,
+        "mor2": 3.82,
+        "ncofix": 3.74,
+        "scofix": 3.02,
+        "primeOn": 1.2,
+        "primeOff": 0.9,
+        "primeOffice": 0.9
+      },
+      "stress": {
+        "m5_cycle": 1.15,
+        "m5_mix": 1.5,
+        "v_6_12": 2.87
+      },
+      "add": {
+        "mort": {
+          "m5": 2.17,
+          "m5v": null,
+          "n6": 2.63,
+          "n12": 2.81,
+          "s6": 3.25,
+          "s12": 3.21
+        },
+        "hf": {
+          "m2": 2.04,
+          "n6": 2.49,
+          "n12": 2.61,
+          "s6": 3.12,
+          "s12": 3.04
+        },
+        "hug": {
+          "m2": 2.1,
+          "n6": 2.49,
+          "n12": 2.61,
+          "s6": 3.12,
+          "s12": 3.04
+        },
+        "sgi": {
+          "m2": 2.4,
+          "n6": 2.5,
+          "n12": 2.63,
+          "s6": 3.12,
+          "s12": 3.04
+        },
+        "office": {
+          "n6": null,
+          "n12": null,
+          "s6": null,
+          "s12": null
+        }
+      }
+    },
+    "current": {
+      "base": {
+        "mor5": 3.89,
+        "mor2": 3.82,
+        "ncofix": 3.74,
+        "scofix": 3.02,
+        "primeOn": 1.2,
+        "primeOff": 0.9,
+        "primeOffice": 0.9
+      },
+      "stress": {
+        "m5_cycle": 1.15,
+        "m5_mix": 1.5,
+        "v_6_12": 2.87
+      },
+      "add": {
+        "mort": {
+          "m5": 2.17,
+          "m5v": 2.17,
+          "n6": 2.63,
+          "n12": 2.81,
+          "s6": 3.25,
+          "s12": 3.21
+        },
+        "hf": {
+          "m2": 2.03,
+          "n6": 2.55,
+          "n12": 2.65,
+          "s6": 3.18,
+          "s12": 3.09
+        },
+        "hug": {
+          "m2": 2.09,
+          "n6": 2.55,
+          "n12": 2.65,
+          "s6": 3.18,
+          "s12": 3.09
+        },
+        "sgi": {
+          "m2": 2.4,
+          "n6": 2.56,
+          "n12": 2.67,
+          "s6": 3.18,
+          "s12": 3.09
+        },
+        "office": {
+          "n6": 2.63,
+          "n12": 2.96,
+          "s6": 3.25,
+          "s12": 3.21
+        }
+      }
+    }
+  }
+]
