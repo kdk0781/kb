@@ -91,6 +91,9 @@ class RateTest(unittest.TestCase):
             dest=Path(temp)/"site";dest.mkdir()
             for name in ("script.js","index.html","rate_status.json","rate_history.json"):
                 (dest/name).write_bytes((u.SITE/name).read_bytes())
+            # Tests must not depend on the repository's real latest disclosure date/history.
+            (dest/"rate_status.json").write_text('{"state":"manual_initial","rate_revision":"manual-initial"}',encoding="utf-8")
+            (dest/"rate_history.json").write_text("[]",encoding="utf-8")
             with patch.object(u,"SITE",dest),patch.object(u,"REPORT",dest/"report.json"),patch.object(u,"config",return_value=self.c),patch.object(u,"now",return_value=STAMP),patch.object(sys,"argv",["update.py","apply-csv","--input",str(p),"--confirm-manual"]):
                 self.assertEqual(u.main(),0)
                 status=json.loads((dest/"rate_status.json").read_text())
