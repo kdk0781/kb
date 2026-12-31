@@ -1,0 +1,316 @@
+"""Windows Tk SMART ASSIST app. Clipboard capture is opt-in and scoped to one product."""
+import ctypes
+import hashlib
+import queue
+import sys
+import threading
+import tkinter as tk
+from tkinter import ttk, messagebox
+import webbrowser
+import assist as a
+import hybrid as h
+import publish as p
+import update as u
+
+def seq():
+    if sys.platform=="win32":
+        ctypes.windll.user32.GetClipboardSequenceNumber.restype=ctypes.c_uint
+        value=ctypes.windll.user32.GetClipboardSequenceNumber()
+        return value or None
+    return None
+
+class AssistApp:
+    def __init__(self,root):
+        self.root=root;self.c=u.config();self.draft=a.Draft(self.c)
+        self.active=None;self.armed=False;self.last_sequence=None;self.last_hash=None
+        self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
+        root.title("KB SMART RATE  v1.4 SMART ASSIST");root.geometry("1150x790");root.minsize(900,670)
+        style=ttk.Style(root)
+        style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
+        style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
+        style.configure("Treeview",rowheight=29)
+        frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
+        ttk.Label(frame,text="KB SMART RATE  |  SMART ASSIST",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="공식 페이지 직접 확인 → 주소 및 금리표 복사(Ctrl+C) → 상품 확인·등록 → 전체 검증 → GitHub 업로드",
+                  wraplength=1100).pack(anchor="w",pady=(4,7))
+        self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
+        self.bar=ttk.Progressbar(frame,maximum=8);self.bar.pack(fill="x",pady=(4,9))
+        body=ttk.Panedwindow(frame,orient="horizontal");body.pack(fill="both",expand=True)
+        left=ttk.Frame(body,padding=(0,0,10,0));right=ttk.Frame(body,padding=(8,0,0,0))
+        body.add(left,weight=1);body.add(right,weight=3)
+        ttk.Label(left,text="공식 상품 8개",style="Sub.TLabel").pack(anchor="w")
+        self.list=ttk.Treeview(left,columns=("name","state","rows"),show="headings",height=9,selectmode="browse")
+        for key,title,w in [("name","상품",135),("state","상태",75),("rows","행",40)]:
+            self.list.heading(key,text=title);self.list.column(key,width=w,anchor="w" if key=="name" else "center",stretch=(key=="name"))
+        self.list.pack(fill="x",pady=5)
+        for sid in u.SOURCE_IDS:self.list.insert("","end",iid=sid,values=(h.LABELS[sid],"대기","0/"+str(len(u.SOURCE_KEYS[sid]))))
+        self.list.bind("<<TreeviewSelect>>",self.selection)
+        self.button(left,"다음 미등록 상품 열기",self.next_open).pack(fill="x",pady=3)
+        self.button(left,"선택 상품 공식 페이지 열기",self.open_product).pack(fill="x",pady=3)
+        self.button(left,"선택 상품 등록 취소",self.remove).pack(fill="x",pady=3)
+        self.button(left,"새 작업 시작 (모두 초기화)",self.reset).pack(fill="x",pady=3)
+        self.summary=tk.StringVar(value="등록한 자료만 PC에 임시 저장합니다.")
+        ttk.Label(left,textvariable=self.summary,wraplength=265).pack(fill="x",pady=10)
+        self.title=tk.StringVar();ttk.Label(right,textvariable=self.title,style="Sub.TLabel").pack(anchor="w")
+        self.capture=tk.StringVar(value="클립보드 감시 꺼짐");ttk.Label(right,textvariable=self.capture,foreground="#246b60",wraplength=720).pack(anchor="w",pady=5)
+        row=ttk.Frame(right);row.pack(fill="x")
+        self.button(row,"클립보드 감지 시작",self.arm).pack(side="left")
+        self.button(row,"감지 중지",self.disarm).pack(side="left",padx=5)
+        ttk.Label(right,text="① 실제 공식 페이지 주소 (주소창 Ctrl+L → Ctrl+C)").pack(anchor="w",pady=(8,0))
+        self.url_var=tk.StringVar();self.url=ttk.Entry(right,textvariable=self.url_var);self.url.pack(fill="x")
+        ttk.Label(right,text="② 공시일 (표와 함께 복사하면 자동 추출, 없으면 YYYYMMDD 직접 입력)").pack(anchor="w",pady=(8,0))
+        datebar=ttk.Frame(right);datebar.pack(fill="x")
+        self.date_var=tk.StringVar();self.date=ttk.Entry(datebar,width=18,textvariable=self.date_var);self.date.pack(side="left")
+        self.date_hint=tk.StringVar(value="미확인");ttk.Label(datebar,textvariable=self.date_hint).pack(side="left",padx=6)
+        ttk.Label(right,text="③ 금리 및 이율 탭의 공개 금리표 전체 복사 (상품 제목·공시일·5개 헤더 포함)").pack(anchor="w",pady=(8,0))
+        holder=ttk.Frame(right);holder.pack(fill="both",expand=True)
+        self.text=tk.Text(holder,height=8,wrap="word",font=("Malgun Gothic",10),undo=False)
+        sc=ttk.Scrollbar(holder,command=self.text.yview);self.text.configure(yscrollcommand=sc.set);self.text.pack(side="left",fill="both",expand=True);sc.pack(side="right",fill="y")
+        self.confirm=tk.BooleanVar();self.first=tk.BooleanVar()
+        self.confirm_button=ttk.Checkbutton(right,text="실제 공식 주소·상품/보증기관·고정/변동형·공시일·대출조건이 모두 일치합니다.",variable=self.confirm)
+        self.confirm_button.pack(anchor="w",pady=(6,3))
+        self.first_button=ttk.Checkbutton(right,text="주택담보 첫 표 제목 누락 시: 첫 표가 변동형임을 공식 페이지에서 직접 확인했습니다.",variable=self.first)
+        self.first_button.pack(anchor="w")
+        row=ttk.Frame(right);row.pack(fill="x",pady=(6,0))
+        self.button(row,"상품 매핑 확인",self.check_one).pack(side="left")
+        self.button(row,"이 상품 등록",self.accept).pack(side="left",padx=6)
+        self.button(row,"등록 후 다음 페이지",lambda:self.accept(True)).pack(side="left")
+        toolbar=ttk.Frame(frame);toolbar.pack(fill="x",pady=(12,4))
+        self.button(toolbar,"29개 금리 변경 비교",self.compare).pack(side="left")
+        self.button(toolbar,"8개 전체 검증 / CSV",self.validate).pack(side="left",padx=5)
+        self.button(toolbar,"검증 후 GitHub 자동 업로드",self.upload).pack(side="left",padx=5)
+        self.button(toolbar,"미완료 Push 재시도",lambda:self.job(p.retry,self.done)).pack(side="left",padx=5)
+        self.status=tk.StringVar(value="첫 번째 상품을 선택해 주세요.")
+        ttk.Label(frame,textvariable=self.status,wraplength=1100).pack(anchor="w",pady=(3,0))
+        # Any hand edit invalidates the confirmation. No raw clipboard is written to disk.
+        for var in (self.url_var,self.date_var):var.trace_add("write",lambda *_:self.edited())
+        self.text.bind("<<Modified>>",self.text_edited)
+        try:self.draft.load()
+        except Exception as e:
+            messagebox.showwarning("이전 작업 복구 불가",str(e)+"\n기존 작업은 덮어쓰지 않습니다. 새 작업 시작으로 초기화 후 계속하세요.")
+            self.restore_failed=True
+        else:self.restore_failed=False
+        self.refresh();self.select(self.draft.next() or u.SOURCE_IDS[0])
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        root.after(350,self.poll_clip)
+    def button(self,parent,label,cmd):
+        b=ttk.Button(parent,text=label,command=cmd);self.action_buttons.append(b);return b
+    def edited(self,event=None):
+        if not self.loading:
+            self.confirm.set(False);self.first.set(False)
+    def text_edited(self,event=None):
+        if self.text.edit_modified():
+            self.edited();self.text.edit_modified(False)
+    def refresh(self):
+        products,rows=self.draft.progress()
+        dates={r["date"] for r in self.draft.records.values()}
+        self.progress.set(f"상품 등록 {products}/8 ({products*100//8}%)   |   금리표 행 {rows}/25   |   전체 검증은 8개 등록 후 실행")
+        self.bar["value"]=products
+        for sid in u.SOURCE_IDS:
+            d=self.draft.records.get(sid)
+            self.list.item(sid,values=(h.LABELS[sid],"등록" if d else "대기",f"{len(d['rows']) if d else 0}/{len(u.SOURCE_KEYS[sid])}"))
+        self.summary.set("작업 공시일: "+(", ".join(sorted(dates)) if dates else "미등록")+"\n\n원본 클립보드 내용은 저장하지 않습니다. 등록한 금리 행만 로컬에 저장합니다.")
+    def select(self,sid):
+        if self.busy:return
+        self.list.selection_set(sid);self.list.focus(sid);self.set_active(sid)
+    def selection(self,event=None):
+        ids=self.list.selection()
+        if self.busy:
+            if self.active and ids!=(self.active,):self.list.selection_set(self.active)
+            return
+        if ids and ids[0]!=self.active:self.set_active(ids[0])
+    def set_active(self,sid):
+        if self.active==sid:return
+        self.disarm();self.active=sid
+        self.loading=True
+        self.title.set(f"{h.LABELS[sid]}  |  {u.SOURCE_CODES[sid]}  |  {len(u.SOURCE_KEYS[sid])}행")
+        for widget in (self.url,self.date):widget.delete(0,"end")
+        self.text.delete("1.0","end");self.text.edit_modified(False)
+        self.date_hint.set("미확인");self.confirm.set(False);self.first.set(False)
+        self.first_button.state(["!disabled"] if sid=="mort" else ["disabled"])
+        self.loading=False
+        old=self.draft.records.get(sid)
+        self.status.set(f"{h.LABELS[sid]}: 기존 등록 {old['date']} (다시 등록 가능)" if old else f"{h.LABELS[sid]}: 공식 페이지를 열고 복사하세요.")
+    def clipboard(self):
+        try:return self.root.clipboard_get()
+        except tk.TclError:return None
+    def arm(self):
+        if self.busy or not self.active:return
+        self.last_sequence=seq()
+        self.last_hash=None
+        if self.last_sequence is None:
+            current=self.clipboard()
+            if current is not None:self.last_hash=hashlib.sha256(current.encode("utf-8","surrogatepass")).digest()
+        self.armed=True;self.capture.set(f"감지 중 ● {h.LABELS[self.active]} — 주소/공시일/금리표만 인식")
+        self.status.set("새로 복사한 내용만 인식합니다. 주소창 및 공개 금리표를 Ctrl+C 하세요.")
+    def disarm(self):
+        self.armed=False;self.capture.set("클립보드 감시 꺼짐")
+    def open_product(self):
+        if not self.active:return
+        # Opening a page does not access/read it programmatically. Clear previous input.
+        sid=self.active;self.active=None;self.set_active(sid);self.arm()
+        try:
+            if not webbrowser.open(self.c["sources"][sid]["url"],new=2):
+                self.status.set("브라우저 열기 실패 — 직접 공식 URL을 여세요");self.disarm()
+        except Exception:self.disarm();self.status.set("브라우저 실행 실패")
+    def next_open(self):
+        sid=self.draft.next()
+        if sid is None:self.status.set("8개 모두 등록했습니다. 전체 검증을 진행하세요.");return
+        self.select(sid);self.open_product()
+    def poll_clip(self):
+        try:
+            if self.armed and not self.busy:
+                current_seq=seq()
+                if current_seq is None or current_seq!=self.last_sequence:
+                    text=self.clipboard()
+                    if text is not None:
+                        # Windows clipboard can change while reading; retry next poll.
+                        end_seq=seq()
+                        if current_seq is None or current_seq==end_seq:
+                            digest=hashlib.sha256(text.encode("utf-8","surrogatepass")).digest()
+                            fresh=current_seq is not None or digest!=self.last_hash
+                            self.last_hash=digest;self.last_sequence=end_seq
+                            if fresh:self.consume(text)
+        except Exception as e:
+            self.status.set(str(e) if isinstance(e,u.GuardError) else "클립보드 읽기 실패 — 다시 복사하세요")
+        finally:self.root.after(350,self.poll_clip)
+    def consume(self,text):
+        kind,value=a.classify(text)
+        if kind=="ignore":return
+        self.confirm.set(False);self.first.set(False)
+        if kind=="url":
+            # Rejecting wrong address also clears pending table and date, avoiding stale pairing.
+            self.url.delete(0,"end");self.date.delete(0,"end");self.text.delete("1.0","end")
+            self.text.edit_modified(False);self.date_hint.set("미확인")
+            try: a.check_url(self.c,self.active,value)
+            except Exception: self.status.set("선택 상품과 다른 URL — 올바른 공식 주소를 다시 복사하세요");return
+            self.url.insert(0,value);self.status.set("공식 주소 인식 완료. 금리 및 이율 탭에서 금리표를 복사하세요.")
+        elif kind=="date":
+            value=a.check_date(value,self.c,u.now())
+            self.date.delete(0,"end");self.date.insert(0,value);self.date_hint.set("복사 공시일 (직접 대조)")
+            self.status.set("공시일 인식 완료. 금리표와 같은 날짜인지 확인하세요.")
+        elif kind=="table":
+            previous_text=self.text.get("1.0","end-1c")
+            prior_date=self.date.get().strip() if not previous_text else ""
+            self.text.delete("1.0","end");self.text.insert("1.0",value);self.text.edit_modified(False)
+            self.date.delete(0,"end")
+            self.date_hint.set("표 공시일 없음 — 직접 입력 / 별도 복사")
+            if prior_date:
+                self.date.insert(0,prior_date);self.date_hint.set("별도 입력/복사한 날짜")
+            date=a.explicit_date(value)
+            if date:
+                date=a.check_date(date,self.c,u.now())
+                if prior_date and a.check_date(prior_date,self.c,u.now())!=date:
+                    raise u.GuardError("표 공시일과 이전 입력 날짜 불일치 — 실제 날짜를 확인하세요")
+                self.date.delete(0,"end");self.date.insert(0,date);self.date_hint.set("표 안에서 자동 추출")
+            self.status.set("금리표 자동 인식 완료. 주소와 공시일, 상품 조건 확인 후 등록하세요.")
+    def record(self):
+        if self.restore_failed:raise u.GuardError("저장 작업 복구 실패 — 새 작업 시작으로 먼저 초기화하세요")
+        return a.parse_record(self.c,self.active,self.text.get("1.0","end-1c"),self.url.get(),self.date.get(),self.confirm.get(),self.first.get() if self.active=="mort" else False)
+    def check_one(self):
+        self.disarm()
+        try:
+            rec=self.record()
+            lines=[f"{a.KEY_LABELS[r['row']]}: 기준 {r['basis_rate']} / 가산 {r['spread_rate']} / 우대 {r['official_discount']} / 최저 {r['lowest_rate']} / 최고 {r['highest_rate']}" for r in rec["rows"]]
+            messagebox.showinfo("상품 매핑 확인",rec["date"]+"\n\n"+"\n".join(lines))
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def accept(self,advance=False):
+        self.disarm()
+        try:
+            rec=self.record()
+            if self.active in self.draft.records and not messagebox.askyesno("기존 등록 교체","선택 상품의 기존 등록을 교체할까요?"):return
+            self.draft.add(self.active,rec)
+            self.refresh();self.status.set(f"{h.LABELS[self.active]} 등록 완료 — 수동 확인 자료")
+            self.confirm.set(False);self.first.set(False)
+            if advance:self.next_open()
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def remove(self):
+        self.disarm()
+        if self.restore_failed:return
+        if self.active in self.draft.records and messagebox.askyesno("등록 취소","선택 상품의 저장 자료를 제거할까요?"):
+            try:self.draft.remove(self.active);self.refresh()
+            except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def reset(self):
+        self.disarm()
+        if not messagebox.askyesno("새 작업","등록 자료만 초기화합니다. 사이트 금리와 이력은 변경하지 않습니다. 계속할까요?"):return
+        try:
+            self.draft.reset();self.restore_failed=False;self.refresh()
+            self.active=None;self.select(u.SOURCE_IDS[0])
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def show_compare(self,items,heading):
+        win=tk.Toplevel(self.root);win.title(heading);win.geometry("880x680");win.transient(self.root)
+        box=ttk.Frame(win,padding=12);box.pack(fill="both",expand=True)
+        ttk.Label(box,text=heading,style="Sub.TLabel").pack(anchor="w")
+        ttk.Label(box,text="금리 단위 % / 변동 폭 %p · 기존 우대/스트레스 유지 · 미등록은 대기").pack(anchor="w",pady=5)
+        table=ttk.Treeview(box,columns=("label","before","after","delta","state"),show="headings")
+        for key,title,w in [("label","금리 항목",320),("before","기존",90),("after","수집",90),("delta","변동",90),("state","상태",85)]:
+            table.heading(key,text=title);table.column(key,width=w,anchor="w" if key=="label" else "center")
+        sc=ttk.Scrollbar(box,command=table.yview);table.configure(yscrollcommand=sc.set);sc.pack(side="right",fill="y");table.pack(fill="both",expand=True)
+        table.tag_configure("급변동",foreground="#c0392b");table.tag_configure("변경",foreground="#176f6b");table.tag_configure("신규",foreground="#176f6b")
+        for r in items:
+            disp=lambda v:"—" if v is None else f"{v:.2f}"
+            table.insert("","end",values=(r["label"],disp(r["before"]),disp(r["after"]),"—" if r["delta"] is None else f"{r['delta']:+.2f}",r["state"]),tags=(r["state"],))
+        ttk.Button(box,text="닫기",command=win.destroy).pack(anchor="e",pady=5)
+    def compare(self):
+        self.disarm()
+        try:self.show_compare(a.comparison(self.c,self.draft.records),"29개 금리 변경 비교 (등록 자료 기준)")
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def get_preview(self):
+        if self.restore_failed:raise u.GuardError("새 작업 시작 필요")
+        return a.preview(self.draft)
+    def validate(self):
+        self.disarm()
+        try:
+            path,result=self.get_preview()
+            self.status.set(f"수동 자료 산술 검증 29/29 · {result['date']} · 변경 {len(result['changes'])}개")
+            self.show_compare(result["comparison"],"전체 검증 통과 · 기존 대비 29개")
+            messagebox.showinfo("RATE GUARD",f"8개 / 29개 통과\nCSV: {path.name}\n아직 사이트/GitHub 수정 없음")
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def job(self,fn,done):
+        if self.busy:return
+        self.disarm();self.busy=True
+        for b in self.action_buttons:b.state(["disabled"])
+        self.status.set("GitHub 처리 중... 인증 창이 나타나면 직접 인증하세요.")
+        def work():
+            try:self.jobs.put((True,fn(),done))
+            except Exception as e:self.jobs.put((False,str(e),done))
+        threading.Thread(target=work,daemon=True).start();self.root.after(100,self.poll_job)
+    def poll_job(self):
+        try:ok,data,done=self.jobs.get_nowait()
+        except queue.Empty:self.root.after(100,self.poll_job);return
+        self.busy=False
+        for b in self.action_buttons:b.state(["!disabled"])
+        if ok:done(data)
+        else:self.status.set("중단 — 기존 사이트/로컬 Git 확인");messagebox.showerror("RATE GUARD / GitHub",data)
+    def upload(self):
+        self.disarm()
+        try:path,local=self.get_preview()
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e));return
+        def confirmed(plan):
+            v=plan["preview"]
+            if v["date"]!=local["date"] or v["changes"]!=local["changes"]:
+                messagebox.showerror("RATE GUARD","검증 이후 데이터 변경 — 다시 검증하세요.");return
+            detail="\n".join(f"{x['key']}: {x['before']} → {x['after']}" for x in v["changes"]) or "금리 값 변경 없음"
+            self.show_compare(local["comparison"],"GitHub 업로드 전 금리 비교")
+            if messagebox.askyesno("GitHub 자동 업로드",f"수동 자료 29/29 · 공시일 {v['date']}\n변경 {len(v['changes'])}개\n\n{detail}\n\n검증된 자료를 기존 kb/main에 자동 커밋 및 Push하시겠습니까?"):
+                self.job(lambda:p.publish(path,plan),self.done)
+            else:self.status.set("업로드 취소 — 사이트 수정 없음")
+        self.job(lambda:p.prepare(path),confirmed)
+    def done(self,result):
+        self.status.set(result["message"])
+        messagebox.showinfo("GitHub 결과",result["message"]+("\n"+result["commit"] if result.get("commit") else ""))
+    def close(self):
+        if self.busy:messagebox.showwarning("처리 중","Git 작업 종료 후 닫아 주세요.")
+        else:self.disarm();self.root.destroy()
+
+def main():
+    a.FOLDER.mkdir(parents=True,exist_ok=True)
+    try:a.LOCK.mkdir()
+    except FileExistsError:
+        root=tk.Tk();root.withdraw()
+        messagebox.showerror("SMART ASSIST","다른 SMART ASSIST가 실행 중이거나 이전 비정상 종료 상태입니다. README를 확인하세요.")
+        root.destroy();return 2
+    try:
+        root=tk.Tk();AssistApp(root);root.mainloop();return 0
+    finally:a.LOCK.rmdir()
+if __name__=="__main__":sys.exit(main())
