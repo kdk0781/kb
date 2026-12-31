@@ -1,4 +1,4 @@
-"""v1.2 Human-provided public rate table import. No automated KB page access."""
+"""v1.2.1 Human-provided public rate table import. No automated KB page access."""
 import csv, re, io, json, hashlib, sys, argparse
 from pathlib import Path
 from datetime import datetime
@@ -18,14 +18,30 @@ def copied_url(sid,url):
     q=parse_qs(p.query)
     u.require(p.hostname=="obank.kbstar.com" and p.path=="/quics" and q.get("prcode")==[u.SOURCE_CODES[sid]],"주소창 상품 코드가 선택 상품과 다릅니다.")
     return url.strip()
-def parse_text(c,sid,text,url,date,confirmed,stamp=None):
+def normalize_date(value):
+    value=value.strip()
+    if re.fullmatch(r"\d{8}",value):
+        value=f"{value[:4]}-{value[4:6]}-{value[6:]}"
+    u.require(bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}",value)),"공시일은 YYYY-MM-DD 또는 YYYYMMDD 형식으로 입력하세요.")
+    try: return datetime.strptime(value,"%Y-%m-%d").date()
+    except ValueError: raise u.GuardError("유효하지 않은 공시일입니다.")
+
+def mortgage_title(prefix):
+    # Header must immediately follow a recognizable title, not merely a keyword elsewhere.
+    lines=[line.strip() for line in prefix.splitlines() if line.strip()]
+    if not lines:return None
+    m=re.fullmatch(r"KB\s*주택담보대출\s*[_\-]?\s*(혼합|변동|주기)(?:형)?(?:\s*\([^()\n]*\))?",lines[-1],re.I)
+    if not m:return None
+    return "m5" if m.group(1)=="혼합" else "m5v"
+
+def parse_text(c,sid,text,url,date,confirmed,stamp=None,first_variable_confirmed=False):
     """Strict row labels + five explicitly ordered columns. Never infer missing values."""
     stamp=stamp or u.now()
     u.require(sid in u.SOURCE_IDS,"상품 ID 오류")
     copied_url(sid,url)
     u.require(confirmed is True,"공식 상품/조건/날짜 대조 확인 필요")
     u.require(isinstance(text,str) and 0<len(text)<=100000,"복사한 텍스트 누락/크기 오류")
-    date=datetime.strptime(date.strip(),"%Y-%m-%d").date()
+    date=normalize_date(date)
     u.require(0<=(stamp.date()-date).days<=c["max_age_days"],"공시일 오래됨/미래 날짜")
     text=text.replace("\r\n","\n").replace("\r","\n").replace("\u200b","").replace("\u00a0"," ")
     # If a disclosure date is copied, it must agree with the individually confirmed date.
@@ -42,13 +58,29 @@ def parse_text(c,sid,text,url,date,confirmed,stamp=None):
     headers.sort()
     u.require(bool(headers),"금리 표 헤더 5개를 포함해 다시 복사하세요.")
     source=c["sources"][sid]; result={}
+    roles=[mortgage_title(text[headers[i-1][1] if i else 0:start]) if sid=="mort" else None for i,(start,_,_) in enumerate(headers)]
+    # The user's pasted format omits the first heading. Explicit human confirmation
+    # may classify only that first of exactly two blocks, with a recognized mixed second.
+    if first_variable_confirmed:
+        u.require(sid=="mort" and len(headers)==2 and roles[0] in (None,"m5v") and roles[1]=="m5",
+                  "첫 표 변동형 확인은 변동형/제목 없는 첫 표와 명시적 혼합형 두 번째 표일 때만 사용하세요.")
+        roles[0]="m5v"
     for i,(_,end,order) in enumerate(headers):
         block=text[end:headers[i+1][0] if i+1<len(headers) else len(text)]
+        block_keys=set()
+        role=roles[i]
         # Only full rows with a known label, 5 values, and a line boundary.
+        if sid=="mort" and role is None and re.search(r"(?m)^[ \t]*금융채\s*5\s*년[ \t]+\d",block):
+            raise u.GuardError("금융채5년 표 유형 미확인: 상품 제목까지 복사하거나 첫 표 변동형 직접 확인 항목을 선택하세요.")
         for key,aliases in source["rows"].items():
+            aliases=list(aliases)
+            if sid=="mort" and role==key:aliases += ["금융채5년","금융채60개월"]
             label="(?:"+"|".join(fuzzy_space(a) for a in sorted(aliases,key=len,reverse=True))+")"
             pattern=r"(?m)^[ \t]*"+label+sep+sep.join("("+NUM+")" for _ in range(5))+r"[ \t]*(?=\n|$)"
             for m in re.finditer(pattern,block,re.I):
+                if sid=="mort" and role:
+                    u.require(key==role or (role=="m5v" and key in u.COFIX_KEYS),"표 제목과 금리 행 유형 불일치")
+                block_keys.add(key)
                 u.require(key not in result,f"{sid}.{key}: 중복 행, 표 하나만 복사하세요.")
                 values=dict(zip(order,[u.numeric(v.strip().removeprefix("+")) for v in m.groups()]))
                 b,a,p,lo,hi=[values[h] for h in u.HEADERS]
@@ -56,6 +88,8 @@ def parse_text(c,sid,text,url,date,confirmed,stamp=None):
                 u.require(abs(b+a-p-lo)<=u.Decimal(".01") and abs(b+a-hi)<=u.Decimal(".01"),f"{key}: 최저/최고금리 계산 오류")
                 result[key]={"source":sid,"product_code":u.SOURCE_CODES[sid],"row":key,"disclosure_date":date.isoformat(),
                              **dict(zip(u.CSV_COLUMNS[4:9],[str(v) for v in (b,a,p,lo,hi)])),"conditions_confirmed":"YES"}
+        if sid=="mort" and role=="m5v" and first_variable_confirmed and i==0:
+            u.require(block_keys==({"m5v"}|u.COFIX_KEYS),"첫 표는 금융채5년과 COFIX 4개 행을 모두 포함해야 합니다.")
     u.require(set(result)==u.SOURCE_KEYS[sid],f"{sid}: 미확인 행 {', '.join(sorted(u.SOURCE_KEYS[sid]-set(result)))}. 정확한 라벨/헤더로 복사하거나 기존 CSV 입력을 사용하세요.")
     return [result[k] for k in source["rows"]]
 def make_csv(entries,path):

@@ -7,7 +7,7 @@ import update as u
 import hybrid as h
 import publish as p
 
-root=tk.Tk();root.title("KB SMART RATE v1.2 HYBRID");root.geometry("1040x780");root.minsize(850,650)
+root=tk.Tk();root.title("KB SMART RATE v1.2.1 HYBRID");root.geometry("1040x780");root.minsize(850,650)
 style=ttk.Style();style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"))
 main=ttk.Frame(root,padding=14);main.pack(fill="both",expand=True)
 ttk.Label(main,text="KB SMART RATE  |  HYBRID",style="Title.TLabel").pack(anchor="w")
@@ -21,13 +21,16 @@ for sid in u.SOURCE_IDS:
     b=ttk.Button(frame,text="공식 페이지 브라우저에서 열기",command=lambda url=source["url"]:webbrowser.open(url,new=2));b.pack(anchor="w",pady=4);buttons.append(b)
     ttk.Label(frame,text="주소창의 전체 URL (상품 코드 확인용)").pack(anchor="w")
     url=ttk.Entry(frame);url.pack(fill="x");tabs[sid]["url"]=url
-    ttk.Label(frame,text="공시 기준일 YYYY-MM-DD (실제 페이지 날짜를 직접 확인)").pack(anchor="w",pady=(5,0))
+    ttk.Label(frame,text="공시 기준일 YYYY-MM-DD 또는 YYYYMMDD (실제 페이지 날짜를 직접 확인)").pack(anchor="w",pady=(5,0))
     date=ttk.Entry(frame,width=18);date.pack(anchor="w");tabs[sid]["date"]=date
     ttk.Label(frame,text="금리표 전체 선택 후 복사 & 붙여넣기 (기준/가산/우대/최저/최고 헤더 포함)").pack(anchor="w",pady=(6,0))
     holder=ttk.Frame(frame);holder.pack(fill="both",expand=True)
     t=tk.Text(holder,wrap="word",height=10);scroll=ttk.Scrollbar(holder,command=t.yview);t.configure(yscrollcommand=scroll.set);t.pack(side="left",fill="both",expand=True);scroll.pack(side="right",fill="y");tabs[sid]["text"]=t
     confirm=tk.BooleanVar(value=False);tabs[sid]["confirm"]=confirm
     ttk.Checkbutton(frame,text="공식 URL, 상품/보증기관, 고정·변동형, 공시일 및 대출조건을 직접 대조했습니다.",variable=confirm).pack(anchor="w",pady=4)
+    if sid=="mort":
+        first=tk.BooleanVar(value=False);tabs[sid]["first_variable"]=first
+        ttk.Checkbutton(frame,text="첫 번째 표 제목이 없을 경우: 공식 페이지에서 첫 표가 변동형임을 직접 확인했습니다.",variable=first).pack(anchor="w",pady=3)
     def read_one(sid=sid):
         try:
             rows=one(sid)
@@ -36,7 +39,7 @@ for sid in u.SOURCE_IDS:
     b=ttk.Button(frame,text="이 상품 매핑 확인",command=read_one);b.pack(anchor="w",pady=4);buttons.append(b)
 def one(sid):
     x=tabs[sid]
-    return h.parse_text(c,sid,x["text"].get("1.0","end-1c"),x["url"].get(),x["date"].get(),x["confirm"].get())
+    return h.parse_text(c,sid,x["text"].get("1.0","end-1c"),x["url"].get(),x["date"].get(),x["confirm"].get(),first_variable_confirmed=x["first_variable"].get() if sid=="mort" else False)
 def do_job(fn,on_success):
     global busy
     if busy:return
