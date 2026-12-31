@@ -29,10 +29,10 @@ jobs:
     outputs:
       publish: ${{ steps.run.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           token: ${{ secrets.KB_RATE_PUSH_TOKEN || github.token }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Test
@@ -60,6 +60,10 @@ jobs:
             exit 0
           fi
           if [[ "$EVENT" == schedule ]]; then
+            if ! python -c 'import json,sys;sys.exit(not all(s.get("approved") for s in json.load(open("kb-rate/rate_sources.json"))["sources"].values()))'; then
+              echo "Source approvals incomplete; scheduled collection skipped."
+              exit 0
+            fi
             COMMAND=check-api
             if [[ "$MODE" == pages || "$MODE" == branch ]]; then COMMAND=update; fi
           fi
@@ -85,7 +89,7 @@ jobs:
           if [[ "$MODE" == pages ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
       - name: Diagnostic artifact
         if: always() && github.event_name != 'push'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: kb-rate-diagnostics
           path: kb-rate/last_check.json

@@ -1,10 +1,12 @@
 {
   "state": "manual_initial",
-  "rate_revision": "manual-initial",
+  "rate_revision": "manual-v11",
   "checked_at": null,
   "disclosure_date": null,
+  "expected_sources": 8,
   "collected_fields": 0,
   "validated_fields": 0,
-  "expected_fields": 24,
-  "manual_fields": 5
+  "expected_fields": 29,
+  "manual_fields": 6,
+  "note": "오피스텔 4개 가산 및 담보 변동형 개별 가산 미확인; 기존 값 보존"
 }

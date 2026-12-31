@@ -1,6 +1,7 @@
-"""KB SMART RATE v1.0: fail-closed collection of public, approved disclosures."""
+"""KB SMART RATE v1.1: fail-closed collection of public, approved disclosures."""
 import argparse
 import copy
+import csv
 import hashlib
 import json
 import math
@@ -16,20 +17,27 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "interest"
 CONFIG = ROOT / "kb-rate" / "rate_sources.json"
 REPORT = ROOT / "kb-rate" / "last_check.json"
 KST = timezone(timedelta(hours=9))
-AGENT = "KB-Smart-Rate/1.0"
-GROUPS = ("mort", "hf", "hug", "sgi")
-BASE = {"m5": "mor5", "m2": "mor2", "n6": "ncofix", "n12": "ncofix", "s6": "scofix", "s12": "scofix"}
+AGENT = "KB-Smart-Rate/1.1"
+GROUPS = ("mort", "hf", "hug", "sgi", "office")
+SOURCE_IDS = ("mort", "hf_fixed", "hf_variable", "hug_fixed", "hug_variable", "sgi_fixed", "sgi_variable", "office")
+COFIX_KEYS = {"n6", "n12", "s6", "s12"}
+SOURCE_KEYS = {sid: ({"m5","m5v"} | COFIX_KEYS if sid=="mort" else {"m2"} if sid.endswith("_fixed") else COFIX_KEYS) for sid in SOURCE_IDS}
+SOURCE_CODES = dict(zip(SOURCE_IDS, ("LN20001160","LN20001331","LN20000026","LN20001332","LN20000064","LN20001333","LN20000041","LN20001162")))
+SOURCE_COUNT = len(SOURCE_IDS)
+FIELD_COUNT = 29
+ROW_COUNT = 25
+BASE = {"m5": "mor5", "m5v": "mor5", "m2": "mor2", "n6": "ncofix", "n12": "ncofix", "s6": "scofix", "s12": "scofix"}
 BASE_KEYS = {"mor5", "mor2", "ncofix", "scofix"}
-MANUAL_BASE = {"primeOn", "primeOff"}
+MANUAL_BASE = {"primeOn", "primeOff", "primeOffice"}
 MANUAL_STRESS = {"m5_cycle", "m5_mix", "v_6_12"}
-KEYS = {g: ({"m5"} if g == "mort" else {"m2"}) | {"n6", "n12", "s6", "s12"} for g in GROUPS}
+KEYS = {g: ({"m5","m5v"} if g=="mort" else set() if g=="office" else {"m2"}) | COFIX_KEYS for g in GROUPS}
 HEADERS = ("기준금리", "가산금리", "우대금리", "최저금리", "최고금리")
 class GuardError(Exception): pass
 
@@ -63,14 +71,25 @@ def get(url):
                 try: return raw.decode(enc)
                 except (LookupError, UnicodeDecodeError): pass
         raise GuardError("문자 인코딩 식별 실패")
+ROBOTS_CACHE = {}
 def robots_check(url):
     p = official(url)
-    rp = urllib.robotparser.RobotFileParser()
-    try: rp.parse(get(f"https://{p.netloc}/robots.txt").splitlines())
-    except urllib.error.HTTPError as e:
-        if e.code not in (404, 410): raise GuardError(f"robots.txt 확인 실패: {e.code}") from e
-        return
-    require(rp.can_fetch(AGENT, url), "robots.txt 자동 수집 불허")
+    origin=f"https://{p.netloc}"
+    if origin not in ROBOTS_CACHE:
+        rp = urllib.robotparser.RobotFileParser()
+        try:
+            rp.parse(get(origin+"/robots.txt").splitlines())
+            ROBOTS_CACHE[origin]=rp
+        except urllib.error.HTTPError as e:
+            if e.code in (404,410):
+                rp.parse(["User-agent: *","Disallow:"])
+                ROBOTS_CACHE[origin]=rp
+            else: ROBOTS_CACHE[origin]=f"robots.txt 확인 실패: {e.code}"
+        except Exception as e:
+            ROBOTS_CACHE[origin]=f"robots.txt 확인 실패: {e}"
+    require(not isinstance(ROBOTS_CACHE[origin],str), str(ROBOTS_CACHE[origin]))
+    require(ROBOTS_CACHE[origin].can_fetch(AGENT,url), "robots.txt 자동 수집 불허")
+
 def fetch(source):
     url = source["url"]
     require(bool(url), "공식 상품 URL 미설정")
@@ -85,7 +104,13 @@ def fetch(source):
         page = browser.new_page(user_agent=AGENT)
         response = page.goto(url, wait_until="domcontentloaded", timeout=25000)
         require(response and response.ok and page.url == url, "공식 상품 페이지 응답/주소 오류")
-        page.locator("table").first.wait_for(timeout=15000)
+        # Only use the public interest tab after the approved robots check.
+        for role in ("tab","button","link"):
+            tab = page.get_by_role(role, name="금리 및 이율", exact=True)
+            if tab.count()==1 and tab.is_visible():
+                tab.click(timeout=10000)
+                break
+        page.get_by_text("가산금리", exact=True).first.wait_for(timeout=15000)
         output = page.content()
         browser.close()
         return output
@@ -177,20 +202,30 @@ def parse_product(html, g, source, limit, timestamp):
                 require(len(set(cols.values())) == 5 and list(cols.values()) == sorted(cols.values()) and cols["기준금리"] >= 1, "금리 표 헤더 불일치")
                 candidates.append((index, rows[i+1:], cols))
                 break
-    require(len(candidates) == 1, f"금리 표 후보 {len(candidates)}개: table_index 확인")
-    idx, rows, cols = candidates[0]
-    result = {}
-    require(set(source["rows"]) == KEYS[g], "상품별 매핑 키 불일치")
+    require(bool(candidates), "금리 표 후보 없음: 헤더/table_index 확인")
+    result, used_rows, used_tables = {}, set(), {}
+    per_row = source.get("row_table_indexes", {})
+    require(isinstance(per_row,dict) and set(per_row)<=SOURCE_KEYS[g], "행별 표 번호 설정 오류")
+    require(set(source["rows"]) == SOURCE_KEYS[g], "상품별 매핑 키 불일치")
     for key, aliases in source["rows"].items():
         require(isinstance(aliases,list) and aliases and all(isinstance(a,str) and a.strip() for a in aliases), "행 라벨 설정 오류")
         exact = {norm(a) for a in aliases}
-        matches = [row for row in rows if len(row) > max(cols.values()) and norm("".join(row[:cols["기준금리"]])) in exact]
+        matches=[]
+        for idx,rows,cols in candidates:
+            if key in per_row and idx!=per_row[key]: continue
+            for pos,row in enumerate(rows):
+                if len(row)>max(cols.values()) and norm("".join(row[:cols["기준금리"]])) in exact:
+                    matches.append((idx,pos,row,cols))
         require(len(matches)==1, f"{g}.{key}: 정확한 행 {len(matches)}개 ({aliases})")
-        b,a,p,lo,hi = [numeric(matches[0][cols[h]]) for h in HEADERS]
+        idx,pos,row,cols=matches[0]
+        require((idx,pos) not in used_rows,"동일 공시 행 중복 매핑")
+        used_rows.add((idx,pos)); used_tables[key]=idx
+        b,a,p,lo,hi = [numeric(row[cols[h]]) for h in HEADERS]
         require(Decimal("0") < b <= 15 and -5 <= a <= 15 and 0 <= p <= 10 and 0 < lo <= hi <= 25, f"{g}.{key}: 공시 범위 이상")
         require(abs(b+a-p-lo) <= Decimal("0.01") and abs(b+a-hi) <= Decimal("0.01"), f"{g}.{key}: 공시 계산식 불일치")
         result[key] = {"base": b, "add": a, "official_discount": p, "low": lo, "high": hi}
-    return result, date, idx
+    table_ref=next(iter(used_tables.values())) if len(set(used_tables.values()))==1 else used_tables
+    return result, date, table_ref
 
 def read_script():
     path = SITE / "script.js"
@@ -200,8 +235,11 @@ def read_script():
     data = json.loads(re.sub(r"\b([a-zA-Z_]\w*)\s*:", r'"\1":', match[1]))
     require(set(data)=={"base","stress","add"} and set(data["base"])==BASE_KEYS|MANUAL_BASE and set(data["stress"])==MANUAL_STRESS and set(data["add"])==set(GROUPS), "기존 스키마 불일치")
     for g in GROUPS: require(set(data["add"][g])==KEYS[g], "기존 가산금리 스키마 불일치")
-    for v in [*data["base"].values(), *data["stress"].values(), *(v for group in data["add"].values() for v in group.values())]:
+    for v in [*data["base"].values(), *data["stress"].values()]:
         require(type(v) in (int,float) and math.isfinite(v), "기존 금리 형식 오류")
+    for g,values in data["add"].items():
+        for key,v in values.items():
+            require((v is None and (g=="office" or (g=="mort" and key=="m5v"))) or (type(v) in (int,float) and math.isfinite(v)), "기존 가산금리 형식 오류")
     return script, match, data
 
 def merge(old, collected, threshold):
@@ -225,11 +263,12 @@ def merge(old, collected, threshold):
         for key in sorted(KEYS[g]):
             changes.append((f"add.{g}.{key}",old["add"][g][key],merged["add"][g][key]))
     for key, before, after in changes:
-        require(abs(Decimal(str(after))-Decimal(str(before))) <= threshold, f"급변동 차단 {key}: {before} → {after}")
-    require(0 <= merged["base"]["primeOff"] <= merged["base"]["primeOn"] <= 10, "수동 우대금리 범위 이상")
+        if before is not None:
+            require(abs(Decimal(str(after))-Decimal(str(before))) <= threshold, f"급변동 차단 {key}: {before} → {after}")
+    require(0 <= merged["base"]["primeOff"] <= merged["base"]["primeOn"] <= 10 and merged["base"]["primeOffice"] == 0.9, "수동 우대금리 범위/오피스텔 고정값 이상")
     for g, rows in collected.items():
         for key in rows:
-            result = merged["base"][BASE[key]]+merged["add"][g][key]-merged["base"]["primeOn"]
+            result = merged["base"][BASE[key]]+merged["add"][g][key]-merged["base"]["primeOffice" if g=="office" else "primeOn"]
             require(0 < result <= 25, "기존 계산식 결과 이상")
     return merged, [{"key":k,"before":a,"after":b} for k,a,b in changes if a!=b]
 
@@ -242,7 +281,7 @@ def patch_script(script, match, merged):
             text = m[2]
             for key in keys:
                 val = merged["base"][key] if g=="base" else merged["add"][g][key]
-                text, n = re.subn(r"(\b"+key+r"\s*:\s*)-?\d+(?:\.\d+)?", lambda x: x[1]+f"{val:.2f}", text)
+                text, n = re.subn(r"(\b"+key+r"\s*:\s*)(?:null|-?\d+(?:\.\d+)?)", lambda x: x[1]+f"{val:.2f}", text)
                 require(n==1, f"스크립트 키 중복/누락: {g}.{key}")
             return m[1]+text+m[3]
         block, n = pattern.subn(update, block)
@@ -260,44 +299,106 @@ def atomic(path, content):
 def dump(obj): return json.dumps(obj, ensure_ascii=False, indent=2, default=str)+"\n"
 def config():
     c=json.loads(CONFIG.read_text(encoding="utf-8"))
-    require(c["schema"]==1 and set(c["sources"])==set(GROUPS),"설정 스키마 불일치")
+    require(c["schema"]==2 and set(c["sources"])==set(SOURCE_IDS),"설정 스키마 불일치")
     require(0 < Decimal(str(c["max_change_pp"])) <= 2 and 0 <= c["max_age_days"] <= 14,"검증 한계 설정 오류")
+    for sid,src in c["sources"].items():
+        parsed=official(src["url"])
+        require(parse_qs(parsed.query).get("prcode")==[SOURCE_CODES[sid]] and src["product_code"]==SOURCE_CODES[sid],"상품 코드 불일치")
+        require(src["group"]==sid.split("_")[0] and set(src["rows"])==SOURCE_KEYS[sid],"소스 매핑 불일치")
     return c
+
+def group_rows(c, raw):
+    results={g:{} for g in GROUPS}
+    for sid,rows in raw.items():
+        g=c["sources"][sid]["group"]
+        require(not (set(results[g]) & set(rows)), "소스 간 중복 매핑")
+        results[g].update(rows)
+    return results
+
 def collect(c, timestamp, get_html=fetch):
-    results, dates, details, errors = {}, {}, {}, {}
-    for g in GROUPS:
-        s=c["sources"][g]
+    raw, dates, details, errors = {}, {}, {}, {}
+    ROBOTS_CACHE.clear()
+    for sid in SOURCE_IDS:
+        src=c["sources"][sid]
         for attempt in range(1,4):
             try:
-                html=get_html(s)
-                rows,date,idx=parse_product(html,g,s,c["max_age_days"],timestamp)
-                results[g],dates[g]=rows,date
-                details[g]={"date":date,"table_index":idx,"rows":rows,"url":s["url"],"approved":s.get("approved") is True}
+                html=get_html(src)
+                rows,date,idx=parse_product(html,sid,src,c["max_age_days"],timestamp)
+                raw[sid],dates[sid]=rows,date
+                details[sid]={"date":date,"table_index":idx,"rows":rows,"url":src["url"],"product_code":src["product_code"],"approved":src.get("approved") is True}
                 break
             except Exception as e:
-                errors[g]=str(e)
-                # Retry transient network errors only, not mapping/robots/HTTP denials.
+                errors[sid]=str(e)
                 transient = isinstance(e,(TimeoutError,urllib.error.URLError)) and not isinstance(e,urllib.error.HTTPError)
                 if not transient or attempt==3: break
                 time.sleep(2**attempt)
-        if g in results: errors.pop(g,None)
-    return results,dates,details,errors
+        if sid in raw: errors.pop(sid,None)
+    return group_rows(c,raw),dates,details,errors
 
 def verify_approval(c):
-    for g,s in c["sources"].items():
-        require(s.get("approved") is True and isinstance(s.get("conditions"), list) and bool(s["conditions"]) and all(isinstance(x,str) and len(norm(x)) >= 3 for x in s["conditions"]), f"{g}: 상품 및 공시 조건 검토/승인 전")
-        official(s["url"])
-    require(c["sources"]["mort"].get("same_m5_confirmed") is True,"담보 혼합형/5년 주기형 동일 가산금리 확인 전")
+    for sid,src in c["sources"].items():
+        require(src.get("approved") is True and isinstance(src.get("conditions"), list) and bool(src["conditions"]) and all(isinstance(x,str) and len(norm(x)) >= 3 for x in src["conditions"]), f"{sid}: 상품 및 공시 조건 검토/승인 전")
+
+def local_html(c, timestamp, folder):
+    # Human-saved public HTML only; no network access or browser automation.
+    raw,dates,details,errors={},{},{},{}
+    for sid,src in c["sources"].items():
+        file=folder/(sid+".html")
+        try:
+            require(file.is_file() and file.stat().st_size<=5_000_000,f"{sid}.html 파일 누락/크기 오류")
+            rows,date,idx=parse_product(file.read_text(encoding="utf-8-sig"),sid,src,c["max_age_days"],timestamp)
+            raw[sid]=rows; dates[sid]=date
+            details[sid]={"date":date,"table_index":idx,"rows":rows,"product_code":src["product_code"],"url":src["url"],"input_sha256":hashlib.sha256(file.read_bytes()).hexdigest()}
+        except Exception as e: errors[sid]=str(e)
+    return group_rows(c,raw),dates,details,errors
+
+CSV_COLUMNS=("source","product_code","row","disclosure_date","basis_rate","spread_rate","official_discount","lowest_rate","highest_rate","conditions_confirmed")
+def make_template(c,path):
+    require(not path.exists(), "기존 CSV 덮어쓰기 방지")
+    with path.open("x",encoding="utf-8-sig",newline="") as f:
+        w=csv.writer(f); w.writerow(CSV_COLUMNS)
+        for sid,src in c["sources"].items():
+            for key in src["rows"]:
+                w.writerow([sid,src["product_code"],key,"","","","","","",""])
+def read_csv(c,timestamp,path):
+    require(path.is_file() and path.stat().st_size<=1_000_000,"CSV 누락/크기 오류")
+    raw,dates,details={sid:{} for sid in SOURCE_IDS},{},{}
+    with path.open(encoding="utf-8-sig",newline="") as f:
+        reader=csv.DictReader(f)
+        require(reader.fieldnames==list(CSV_COLUMNS),"CSV 헤더 불일치")
+        for line,row in enumerate(reader,2):
+            sid=row["source"]
+            require(sid in c["sources"] and row["product_code"]==SOURCE_CODES[sid],f"CSV {line}: 상품 코드 오류")
+            key=row["row"]
+            require(key in SOURCE_KEYS[sid] and key not in raw[sid],f"CSV {line}: 행 중복/오류")
+            require(row["conditions_confirmed"].strip().upper()=="YES",f"CSV {line}: 공식 상품/조건 확인 필요")
+            try: date=datetime.strptime(row["disclosure_date"],"%Y-%m-%d").date()
+            except ValueError: raise GuardError(f"CSV {line}: 공시일 형식 오류")
+            require(0 <= (timestamp.date()-date).days <= c["max_age_days"],f"CSV {line}: 공시일 오류")
+            require(sid not in dates or dates[sid]==date.isoformat(),f"CSV {line}: 상품 공시일 불일치")
+            dates[sid]=date.isoformat()
+            b,a,p,lo,hi=[numeric(row[k]) for k in CSV_COLUMNS[4:9]]
+            require(0 < b <= 15 and -5 <= a <= 15 and 0 <= p <= 10 and 0 < lo <= hi <= 25,f"CSV {line}: 공시 범위 이상")
+            require(abs(b+a-p-lo)<=Decimal(".01") and abs(b+a-hi)<=Decimal(".01"),f"CSV {line}: 공시 계산식 오류")
+            raw[sid][key]={"base":b,"add":a,"official_discount":p,"low":lo,"high":hi}
+    for sid,rows in raw.items():
+        require(set(rows)==SOURCE_KEYS[sid],f"{sid}: CSV 필수 행 누락")
+        details[sid]={"date":dates[sid],"rows":rows,"product_code":SOURCE_CODES[sid],"url":c["sources"][sid]["url"]}
+    return group_rows(c,raw),dates,details,{}
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("command", choices=["check-api","update","repair","inspect","status"])
-    ap.add_argument("--product", choices=GROUPS)
+    ap.add_argument("command", choices=["check-api","update","repair","inspect","status","check-local","apply-local","check-csv","apply-csv","template"])
+    ap.add_argument("--product", choices=SOURCE_IDS)
+    ap.add_argument("--input", type=Path, help="local HTML folder or CSV")
+    ap.add_argument("--confirm-manual",action="store_true",help="explicitly accept user-transcribed source")
     ap.add_argument("--html", type=Path, help="inspect only: local user-saved HTML, never published")
     args=ap.parse_args()
     if args.command=="status":
         print((SITE/"rate_status.json").read_text(encoding="utf-8")); return 0
     c=config()
+    if args.command=="template":
+        make_template(c,args.input or Path("kb-rate-input.csv")); return 0
     if args.command=="inspect":
         require(args.product is not None,"--product 지정 필요")
         p=Tables(args.html.read_text(encoding="utf-8") if args.html else fetch(c["sources"][args.product]))
@@ -306,25 +407,36 @@ def main():
             print("TABLE",i, dump(flattened(t)))
         return 0
     stamp=now()
-    report={"checked_at":stamp.isoformat(timespec="seconds"),"state":"blocked","source_count":0,"expected_sources":4,"collected_fields":0,"validated_fields":0,"expected_fields":24}
+    report={"checked_at":stamp.isoformat(timespec="seconds"),"state":"blocked","source_count":0,"expected_sources":SOURCE_COUNT,"collected_fields":0,"validated_fields":0,"expected_fields":FIELD_COUNT}
     try:
         script,match,old=read_script()
-        rows,dates,details,errors=collect(c,stamp)
-        report.update(source_count=len(rows),products=details,errors=errors,observed_add_fields=sum(len(v) for v in rows.values()))
+        mode="online"
+        if args.command.endswith("-local"):
+            mode="manual_html"; require(args.input is not None and args.input.is_dir(),"--input HTML 폴더 지정")
+            rows,dates,details,errors=local_html(c,stamp,args.input)
+        elif args.command.endswith("-csv"):
+            mode="manual_csv"; require(args.input is not None,"--input CSV 지정")
+            rows,dates,details,errors=read_csv(c,stamp,args.input)
+        else: rows,dates,details,errors=collect(c,stamp)
+        report["source_mode"]=mode
+        report.update(source_count=len(details),products=details,errors=errors,observed_add_fields=sum(len(v) for v in rows.values()))
         require(not errors,"일부 상품 수집 실패 — 기존 금리 전체 유지")
-        report["collected_fields"]=24
+        require(len(details)==SOURCE_COUNT and sum(len(v) for v in rows.values())==ROW_COUNT,"소스/금리 행 수 불일치")
+        report["collected_fields"]=FIELD_COUNT
         require(len(set(dates.values()))==1,"상품별 공시 기준일 불일치")
         merged,changes=merge(old,rows,Decimal(str(c["max_change_pp"])))
-        report.update(numeric_checks_passed=24,changes=changes,state="candidate")
-        verify_approval(c)
-        report.update(state="verified", validated_fields=24)
-        if args.command=="check-api":
+        report.update(numeric_checks_passed=FIELD_COUNT,changes=changes,state="candidate")
+        if mode in ("online","manual_html"): verify_approval(c)
+        if mode!="online" and args.command.startswith("apply"): require(args.confirm_manual,"수동 입력 확인 플래그 필요")
+        report.update(state="verified" if mode=="online" else "manual_validated", validated_fields=FIELD_COUNT if mode=="online" else 0, manual_validated_fields=FIELD_COUNT if mode!="online" else 0)
+        if args.command.startswith("check"):
             print(dump(report)); atomic(REPORT,dump(report)); return 0
         rev=hashlib.sha256(dump(merged).encode()).hexdigest()[:16]
         prev=json.loads((SITE/"rate_status.json").read_text(encoding="utf-8"))
         require(not prev.get("disclosure_date") or next(iter(dates.values())) >= prev["disclosure_date"],"이전 공시일로 역행 차단")
-        # Repeated success for same effective date and values is a no-op.
-        if not changes and prev.get("rate_revision")==rev and prev.get("disclosure_date")==next(iter(dates.values())):
+        observations={sid:{key:str(row["official_discount"]) for key,row in detail["rows"].items()} for sid,detail in details.items()}
+        # Repeated success for same effective date, values and observations is a no-op.
+        if not changes and prev.get("rate_revision")==rev and prev.get("disclosure_date")==next(iter(dates.values())) and prev.get("source_mode")==mode and prev.get("official_discount_observations")==observations:
             report["state"]="unchanged"
         else:
             patched=patch_script(script,match,merged)
@@ -336,8 +448,8 @@ def main():
             require(n==1,"index.html script URL 불일치")
             history=json.loads((SITE/"rate_history.json").read_text(encoding="utf-8"))
             require(isinstance(history,list),"이력 형식 오류")
-            if changes: history.append({"at":report["checked_at"],"disclosure_date":next(iter(dates.values())),"changes":changes,"previous":old,"current":merged})
-            status={"state":"verified","checked_at":report["checked_at"],"disclosure_date":next(iter(dates.values())),"rate_revision":rev,"collected_fields":24,"validated_fields":24,"manual_fields":5,"verified_values":{"base":{k:merged["base"][k] for k in sorted(BASE_KEYS)},"add":merged["add"]},"sources":{g:{"url":c["sources"][g]["url"],"date":dates[g]} for g in GROUPS}}
+            if changes: history.append({"at":report["checked_at"],"disclosure_date":next(iter(dates.values())),"changes":changes,"source_mode":mode,"previous":old,"current":merged})
+            status={"state":"verified" if mode=="online" else "manual_validated","source_mode":mode,"checked_at":report["checked_at"],"disclosure_date":next(iter(dates.values())),"rate_revision":rev,"collected_fields":FIELD_COUNT,"validated_fields":FIELD_COUNT if mode=="online" else 0,"manual_validated_fields":FIELD_COUNT if mode!="online" else 0,"expected_fields":FIELD_COUNT,"manual_fields":6,"official_discount_observations":observations,"verified_values":{"base":{k:merged["base"][k] for k in sorted(BASE_KEYS)},"add":merged["add"]},"sources":{g:{"url":c["sources"][g]["url"],"date":dates[g]} for g in SOURCE_IDS}}
             files={SITE/"script.js":patched,SITE/"index.html":html,SITE/"rate_history.json":dump(history),SITE/"rate_status.json":dump(status)}
             originals={p:p.read_text(encoding="utf-8") for p in files}
             try:

@@ -1,7 +1,7 @@
-/* KB SMART RATE v1.0 — scope-local caches and network-first rate data. */
-const VERSION = 'kb-interest-smart-v1';
+/* KB SMART RATE v1.1 — scope-local caches and network-first rate data. */
+const VERSION = 'kb-interest-smart-v1.1';
 const CACHE_NAME = VERSION;
-const PRECACHE_URLS = ['./','./style.css','./script.js','./script.js?v=smart-v1','./interest.json','./rate_status.json'];
+const PRECACHE_URLS = ['./','./style.css','./style.css?v=smart-v11','./script.js','./script.js?v=smart-v11','./interest.json','./rate_status.json'];
 self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);

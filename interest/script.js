@@ -6,8 +6,8 @@
    0. 앱 버전 — 금리 데이터 버전과 분리
       APP_VERSION 변경시에만 공지 닫기 설정 초기화
    ====================================================== */
-const APP_VERSION = 'kb-interest-smart-v1';
-const RATE_REVISION = 'manual-initial';
+const APP_VERSION = 'kb-interest-smart-v1.1';
+const RATE_REVISION = 'manual-v11';
 
 /* ======================================================
    1. 금리 데이터
@@ -18,8 +18,9 @@ const r = {
         mor2:    3.82,
         ncofix:  3.74,
         scofix:  3.02,
-        primeOn: 1.10,
-        primeOff:0.90
+        primeOn: 1.20,
+        primeOff:0.90,
+        primeOffice:0.90
     },
     stress: {
         m5_cycle: 1.15,
@@ -27,15 +28,16 @@ const r = {
         v_6_12:   2.87
     },
     add: {
-        mort: { m5: 2.17, n6: 2.63, n12: 2.81, s6: 3.25, s12: 3.21 },
+        mort: { m5: 2.17, m5v: null, n6: 2.63, n12: 2.81, s6: 3.25, s12: 3.21 },
         hf:   { m2: 2.04, n6: 2.49, n12: 2.61, s6: 3.12, s12: 3.04 },
         hug:  { m2: 2.10, n6: 2.49, n12: 2.61, s6: 3.12, s12: 3.04 },
-        sgi:  { m2: 2.40, n6: 2.50, n12: 2.63, s6: 3.12, s12: 3.04 }
+        sgi:  { m2: 2.40, n6: 2.50, n12: 2.63, s6: 3.12, s12: 3.04 },
+        office: { n6: null, n12: null, s6: null, s12: null }
     }
 };
 
 /** 기준 + 가산 - 우대 */
-const calc = (b, a, p) => parseFloat((b + a - p).toFixed(2));
+const calc = (b, a, p) => [b,a,p].every(Number.isFinite) ? parseFloat((b + a - p).toFixed(2)) : null;
 
 /* ======================================================
    2. 상단 서머리 바
@@ -61,7 +63,7 @@ function renderSummary() {
         { l: 'ST가산(5Y혼합)',  v: r.stress.m5_mix,   stBase: true },
         { l: 'ST가산(변동형)',  v: r.stress.v_6_12,   stBase: true },
         // 스트레스 최종 실행 금리 (빨간색)
-        { l: 'ST 주기형(5Y)', v: calc(r.base.mor5, ga.m5 + r.stress.m5_cycle, r.base.primeOn), s: true },
+        { l: 'ST 주기형(5Y)', v: calc(r.base.mor5, (ga.m5v ?? ga.m5) + r.stress.m5_cycle, r.base.primeOn), s: true },
         { l: 'ST 혼합형(5Y)', v: calc(r.base.mor5, ga.m5 + r.stress.m5_mix,   r.base.primeOn), s: true },
         { l: 'ST 변동형(최저)', v: parseFloat((minVar + r.stress.v_6_12).toFixed(2)),           s: true }
     ];
@@ -101,7 +103,8 @@ function renderContent() {
             desc: '고액 전세자금 SGI 보증 · 잔금일 기준(포함) <strong>45일 전</strong>부터 접수',
             warn: true,
             id: 'sgi'
-        }
+        },
+        { title: '일반부동산(오피스텔) 담보대출', desc: Object.values(r.add.office).every(Number.isFinite) ? '고정 우대금리 0.90%p' : '고정 우대금리 0.90%p · 공식 금리 확인 후 반영', warn: false, id: 'office' }
     ];
 
     let html = '';
@@ -109,23 +112,26 @@ function renderContent() {
     groups.forEach(g => {
         const ga = r.add[g.id];
         const isMort = g.id === 'mort';
+        const isOffice = g.id === 'office';
+        const primeOn = isOffice ? r.base.primeOffice : r.base.primeOn;
+        const primeOff = isOffice ? r.base.primeOffice : r.base.primeOff;
 
         const items = [
-            {
+            ...(!isOffice ? [{
                 n: isMort ? '금융채 5년 (혼합형)' : '금융채 2년 (고정형)',
                 c: isMort ? '5년 고정' : '2년 고정',
                 b: isMort ? r.base.mor5 : r.base.mor2,
-                a: ga.m2 || ga.m5
-            },
-            ...(isMort ? [{ n: '금융채 5년 (변동형)', c: '5년 변동', b: r.base.mor5, a: ga.m5 }] : []),
+                a: isMort ? ga.m5 : ga.m2
+            }] : []),
+            ...(isMort ? [{ n: '금융채 5년 (변동형)', c: '5년 변동', b: r.base.mor5, a: ga.m5v ?? ga.m5, fallback: ga.m5v === null }] : []),
             { n: '신규 코픽스 6개월',   c: '6개월 변동',  b: r.base.ncofix, a: ga.n6  },
             { n: '신규 코픽스 12개월',  c: '12개월 변동', b: r.base.ncofix, a: ga.n12 },
             { n: '신잔액 코픽스 6개월', c: '6개월 변동',  b: r.base.scofix, a: ga.s6  },
             { n: '신잔액 코픽스 12개월',c: '12개월 변동', b: r.base.scofix, a: ga.s12 }
         ];
 
-        const rates = items.map(i => calc(i.b, i.a, r.base.primeOn));
-        const minVal = Math.min(...rates);
+        const rates = items.map(i => calc(i.b, i.a, primeOn));
+        const minVal = Math.min(...rates.filter(Number.isFinite));
 
         html += `
         <section class="group-wrapper">
@@ -139,8 +145,8 @@ function renderContent() {
 
         items.forEach((i, idx) => {
             const onVal  = rates[idx];
-            const offVal = calc(i.b, i.a, r.base.primeOff);
-            const isBest = onVal === minVal;
+            const offVal = calc(i.b, i.a, primeOff);
+            const isBest = Number.isFinite(onVal) && onVal === minVal;
 
             html += `
             <article class="rate-card ${isBest ? 'best-rate' : ''}">
@@ -149,18 +155,19 @@ function renderContent() {
                     <span class="product-name">${i.n}</span>
                     <span class="cycle-tag">${i.c}</span>
                 </div>
-                <div class="price-grid">
+                <div class="price-grid${isOffice ? ' single-rate' : ''}">
                     <div class="price-box ${isBest ? 'target' : ''}">
-                        <span class="label">전자계약 O</span>
-                        <span class="value">${onVal.toFixed(2)}<small>%</small></span>
-                        <span class="formula">${i.b} + ${i.a} − ${r.base.primeOn.toFixed(2)}</span>
+                        <span class="label">${isOffice ? '고정 우대 0.90%p' : '전자계약 O'}</span>
+                        <span class="value">${Number.isFinite(onVal) ? onVal.toFixed(2)+'<small>%</small>' : '미확인'}</span>
+                        <span class="formula">${Number.isFinite(onVal) ? `${i.b} + ${i.a} − ${primeOn.toFixed(2)}` : '기준·가산 공시 확인 대기'}</span>
                     </div>
-                    <div class="price-box">
+                    ${!isOffice ? `<div class="price-box">
                         <span class="label">전자계약 X</span>
                         <span class="value">${offVal.toFixed(2)}<small>%</small></span>
-                        <span class="formula">${i.b} + ${i.a} − ${r.base.primeOff.toFixed(2)}</span>
-                    </div>
+                        <span class="formula">${i.b} + ${i.a} − ${primeOff.toFixed(2)}</span>
+                    </div>` : ''}
                 </div>
+                ${i.fallback ? '<p class="rate-pending-note">기존 공통 가산금리 사용 · 변동형 개별 공시 확인 전</p>' : ''}
             </article>`;
         });
 
@@ -359,18 +366,19 @@ async function renderRateStatus() {
         const res = await fetch('./rate_status.json', {cache:'no-store'});
         if (!res.ok) throw Error('status');
         const status = await res.json();
-        if (status.state !== 'verified' || status.rate_revision !== RATE_REVISION ||
-            status.validated_fields !== 24 || !status.verified_values ||
+        const auto = status.state === 'verified' && status.validated_fields === 29;
+        const manual = status.state === 'manual_validated' && status.manual_validated_fields === 29;
+        if ((!auto && !manual) || status.rate_revision !== RATE_REVISION || !status.verified_values ||
             !['mor5','mor2','ncofix','scofix'].every(k => status.verified_values.base?.[k] === r.base[k]) ||
             !Object.keys(r.add).every(g => Object.keys(r.add[g]).every(k => status.verified_values.add?.[g]?.[k] === r.add[g][k])) || !/^\d{4}-\d{2}-\d{2}$/.test(status.disclosure_date || '')) {
-            el.textContent = '수동 보존 금리 · 공식 공시 자동 검증 전';
+            el.textContent = '기존 보존 금리 · 공식 공시 자동 검증 전 · 오피스텔 신규 금리 미확인';
             return;
         }
         const checked = new Date(status.checked_at);
         if (!Number.isFinite(checked.getTime())) throw Error('date');
         const date = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(checked);
         const stale = Date.now() - checked.getTime() > 3*86400000 || !navigator.onLine;
-        el.textContent = `마지막 공시 검증: ${status.disclosure_date} · 확인 ${date} (KST) · 24/24 · 우대·스트레스 수동${stale?' · 최신 여부 재확인 필요':''}`;
+        el.textContent = `${auto ? '공시 자동 검증 29/29' : '수동 제공 자료 산술검증 29/29 (자동 검증 아님)'} · 공시일 ${status.disclosure_date} · 확인 ${date} (KST) · 우대·스트레스 수동${stale?' · 최신 여부 재확인 필요':''}`;
     } catch (_) {
         el.textContent = '검증 상태 확인 불가 · 표시 금리 최신 여부 확인 필요';
     }

@@ -1,44 +1,220 @@
 {
-  "schema": 1,
-  "max_change_pp": 0.50,
+  "schema": 2,
+  "max_change_pp": 0.5,
   "max_age_days": 7,
   "sources": {
     "mort": {
+      "group": "mort",
       "product": "KB주택담보대출",
-      "url": "",
+      "product_code": "LN20001160",
+      "url": "https://obank.kbstar.com/quics?page=C103557&cc=b104363:b104516&isNew=N&prcode=LN20001160&QSL=F",
       "approved": false,
       "conditions": [],
       "table_index": null,
       "render_js": false,
-      "same_m5_confirmed": false,
-      "rows": {"m5": ["금융채5년", "금융채60개월"], "n6": ["신규COFIX6개월"], "n12": ["신규COFIX12개월"], "s6": ["신잔액COFIX6개월"], "s12": ["신잔액COFIX12개월"]}
+      "rows": {
+        "m5": [
+          "금융채5년(혼합형)",
+          "금융채(혼합형)",
+          "금융채60개월(혼합형)"
+        ],
+        "m5v": [
+          "금융채5년(변동형)",
+          "금융채(변동형)",
+          "금융채60개월(변동형)",
+          "금융채5년(주기형)"
+        ],
+        "n6": [
+          "신규COFIX6개월",
+          "신규코픽스6개월"
+        ],
+        "n12": [
+          "신규COFIX12개월",
+          "신규코픽스12개월"
+        ],
+        "s6": [
+          "신잔액COFIX6개월",
+          "신잔액코픽스6개월"
+        ],
+        "s12": [
+          "신잔액COFIX12개월",
+          "신잔액코픽스12개월"
+        ]
+      },
+      "row_table_indexes": {}
     },
-    "hf": {
+    "hf_fixed": {
+      "group": "hf",
       "product": "KB주택전세자금대출",
-      "url": "",
+      "product_code": "LN20001331",
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001331&QSL=F",
       "approved": false,
       "conditions": [],
       "table_index": null,
       "render_js": false,
-      "rows": {"m2": ["금융채2년", "금융채24개월"], "n6": ["신규COFIX6개월"], "n12": ["신규COFIX12개월"], "s6": ["신잔액COFIX6개월"], "s12": ["신잔액COFIX12개월"]}
+      "rows": {
+        "m2": [
+          "금융채2년",
+          "금융채24개월",
+          "금융채2년(고정형)",
+          "금융채24개월(고정형)"
+        ]
+      },
+      "row_table_indexes": {}
     },
-    "hug": {
+    "hf_variable": {
+      "group": "hf",
+      "product": "KB주택전세자금대출",
+      "product_code": "LN20000026",
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000026&QSL=F",
+      "approved": false,
+      "conditions": [],
+      "table_index": null,
+      "render_js": false,
+      "rows": {
+        "n6": [
+          "신규COFIX6개월",
+          "신규코픽스6개월"
+        ],
+        "n12": [
+          "신규COFIX12개월",
+          "신규코픽스12개월"
+        ],
+        "s6": [
+          "신잔액COFIX6개월",
+          "신잔액코픽스6개월"
+        ],
+        "s12": [
+          "신잔액COFIX12개월",
+          "신잔액코픽스12개월"
+        ]
+      },
+      "row_table_indexes": {}
+    },
+    "hug_fixed": {
+      "group": "hug",
       "product": "KB전세금안심대출",
-      "url": "",
+      "product_code": "LN20001332",
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001332&QSL=F",
       "approved": false,
       "conditions": [],
       "table_index": null,
       "render_js": false,
-      "rows": {"m2": ["금융채2년", "금융채24개월"], "n6": ["신규COFIX6개월"], "n12": ["신규COFIX12개월"], "s6": ["신잔액COFIX6개월"], "s12": ["신잔액COFIX12개월"]}
+      "rows": {
+        "m2": [
+          "금융채2년",
+          "금융채24개월",
+          "금융채2년(고정형)",
+          "금융채24개월(고정형)"
+        ]
+      },
+      "row_table_indexes": {}
     },
-    "sgi": {
+    "hug_variable": {
+      "group": "hug",
+      "product": "KB전세금안심대출",
+      "product_code": "LN20000064",
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000064&QSL=F",
+      "approved": false,
+      "conditions": [],
+      "table_index": null,
+      "render_js": false,
+      "rows": {
+        "n6": [
+          "신규COFIX6개월",
+          "신규코픽스6개월"
+        ],
+        "n12": [
+          "신규COFIX12개월",
+          "신규코픽스12개월"
+        ],
+        "s6": [
+          "신잔액COFIX6개월",
+          "신잔액코픽스6개월"
+        ],
+        "s12": [
+          "신잔액COFIX12개월",
+          "신잔액코픽스12개월"
+        ]
+      },
+      "row_table_indexes": {}
+    },
+    "sgi_fixed": {
+      "group": "sgi",
       "product": "KB플러스전세자금대출",
+      "product_code": "LN20001333",
+      "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20001333&QSL=F",
+      "approved": false,
+      "conditions": [],
+      "table_index": null,
+      "render_js": false,
+      "rows": {
+        "m2": [
+          "금융채2년",
+          "금융채24개월",
+          "금융채2년(고정형)",
+          "금융채24개월(고정형)"
+        ]
+      },
+      "row_table_indexes": {}
+    },
+    "sgi_variable": {
+      "group": "sgi",
+      "product": "KB플러스전세자금대출",
+      "product_code": "LN20000041",
       "url": "https://obank.kbstar.com/quics?page=C103507&cc=b104363:b104516&isNew=N&prcode=LN20000041&QSL=F",
       "approved": false,
       "conditions": [],
       "table_index": null,
       "render_js": false,
-      "rows": {"m2": ["금융채2년", "금융채24개월"], "n6": ["신규COFIX6개월"], "n12": ["신규COFIX12개월"], "s6": ["신잔액COFIX6개월"], "s12": ["신잔액COFIX12개월"]}
+      "rows": {
+        "n6": [
+          "신규COFIX6개월",
+          "신규코픽스6개월"
+        ],
+        "n12": [
+          "신규COFIX12개월",
+          "신규코픽스12개월"
+        ],
+        "s6": [
+          "신잔액COFIX6개월",
+          "신잔액코픽스6개월"
+        ],
+        "s12": [
+          "신잔액COFIX12개월",
+          "신잔액코픽스12개월"
+        ]
+      },
+      "row_table_indexes": {}
+    },
+    "office": {
+      "group": "office",
+      "product": "KB일반부동산담보대출",
+      "product_code": "LN20001162",
+      "url": "https://obank.kbstar.com/quics?page=C103557&cc=b104363:b104516&isNew=N&prcode=LN20001162&QSL=F",
+      "approved": false,
+      "conditions": [],
+      "table_index": null,
+      "render_js": false,
+      "rows": {
+        "n6": [
+          "신규COFIX6개월",
+          "신규코픽스6개월"
+        ],
+        "n12": [
+          "신규COFIX12개월",
+          "신규코픽스12개월"
+        ],
+        "s6": [
+          "신잔액COFIX6개월",
+          "신잔액코픽스6개월"
+        ],
+        "s12": [
+          "신잔액COFIX12개월",
+          "신잔액코픽스12개월"
+        ]
+      },
+      "row_table_indexes": {}
     }
   }
 }

@@ -1,22 +1,22 @@
-// Lightweight DOM harness: verifies generated markup and status, not layout.
-const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
-const script = fs.readFileSync(path.join(__dirname,'../../interest/script.js'),'utf8');
-const elements = Object.fromEntries(['top-summary','main-content','rate-status'].map(k=>[k,{innerHTML:'',textContent:''}]));
-const context = vm.createContext({
-  document:{getElementById:k=>elements[k]||null,addEventListener(){}},
-  window:{addEventListener(){}},navigator:{onLine:true},console,
-  fetch:async()=>({ok:true,json:async()=>({state:'manual_initial',rate_revision:'manual-initial'})}),
-  setTimeout,Intl,Date,
-});
+const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const script=fs.readFileSync(path.join(__dirname,'../../interest/script.js'),'utf8');
+const elements=Object.fromEntries(['top-summary','main-content','rate-status'].map(k=>[k,{innerHTML:'',textContent:''}]));
+const context=vm.createContext({document:{getElementById:k=>elements[k]||null,addEventListener(){}},window:{addEventListener(){}},navigator:{onLine:true},console,fetch:async()=>({ok:true,json:async()=>({state:'manual_initial'})}),setTimeout,Intl,Date});
 vm.runInContext(script,context);
-vm.runInContext('renderSummary(); renderContent();',context);
-assert.equal((elements['main-content'].innerHTML.match(/<article class="rate-card/g)||[]).length,21);
+vm.runInContext('renderSummary();renderContent()',context);
+let html=elements['main-content'].innerHTML;
+assert.equal((html.match(/<article class="rate-card/g)||[]).length,25);
 assert.equal((elements['top-summary'].innerHTML.match(/class="summary-item/g)||[]).length,9);
-assert.match(elements['main-content'].innerHTML,/4\.96<small>%<\/small>/);
-assert.match(elements['main-content'].innerHTML,/3\.89 \+ 2\.17 − 1\.10/);
-assert.match(elements['main-content'].innerHTML,/3\.89 \+ 2\.17 − 0\.90/);
-(async()=>{
-  await vm.runInContext('renderRateStatus()',context);
-  assert.match(elements['rate-status'].textContent,/수동 보존/);
-  console.log('PASS: 21 rate cards, 9 summary items, existing formula, initial manual status');
-})().catch(e=>{console.error(e);process.exitCode=1;});
+assert.match(html,/3\.89 \+ 2\.17 − 1\.20/);
+assert.match(html,/3\.89 \+ 2\.17 − 0\.90/);
+assert.match(html,/4\.86<small>%/);
+assert.equal((html.match(/class="value">미확인/g)||[]).length,4);
+assert.match(html,/기존 공통 가산금리 사용/);
+assert.equal((html.match(/class="label">고정 우대 0\.90%p/g)||[]).length,4);
+assert.ok(html.lastIndexOf('일반부동산(오피스텔)')>html.indexOf('전세 (SGI'));
+vm.runInContext('r.add.office.n6=2.7;r.add.office.n12=2.8;r.add.office.s6=3.2;r.add.office.s12=3.1;r.add.mort.m5v=2.25;renderSummary();renderContent()',context);
+html=elements['main-content'].innerHTML;
+assert.match(html,/3\.74 \+ 2\.7 − 0\.90/);
+assert.match(html,/3\.89 \+ 2\.25 − 1\.20/);
+assert.ok(!html.includes('기존 공통 가산금리 사용'));
+(async()=>{await vm.runInContext('renderRateStatus()',context);assert.match(elements['rate-status'].textContent,/공식 공시 자동 검증 전/);console.log('PASS: 25 cards, 9 summaries, 1.20/0.90 common, 0.90 office, 4 unknown, separate fixed/variable, status');})().catch(e=>{console.error(e);process.exitCode=1;});
