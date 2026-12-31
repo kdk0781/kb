@@ -392,8 +392,10 @@ def main():
     ap.add_argument("--product", choices=SOURCE_IDS)
     ap.add_argument("--input", type=Path, help="local HTML folder or CSV")
     ap.add_argument("--confirm-manual",action="store_true",help="explicitly accept user-transcribed source")
+    ap.add_argument("--refresh-verified-time",action="store_true",help="manual CSV publication: refresh status only, at most once per displayed KST minute")
     ap.add_argument("--html", type=Path, help="inspect only: local user-saved HTML, never published")
     args=ap.parse_args()
+    require(not args.refresh_verified_time or (args.command=="apply-csv" and args.confirm_manual),"검증 시각 갱신은 확인된 CSV 적용에서만 허용")
     if args.command=="status":
         print((SITE/"rate_status.json").read_text(encoding="utf-8")); return 0
     c=config()
@@ -435,9 +437,24 @@ def main():
         prev=json.loads((SITE/"rate_status.json").read_text(encoding="utf-8"))
         require(not prev.get("disclosure_date") or next(iter(dates.values())) >= prev["disclosure_date"],"이전 공시일로 역행 차단")
         observations={sid:{key:str(row["official_discount"]) for key,row in detail["rows"].items()} for sid,detail in details.items()}
-        # Repeated success for same effective date, values and observations is a no-op.
+        # Same effective date, values and observations: never rewrite rate data or history.
         if not changes and prev.get("rate_revision")==rev and prev.get("disclosure_date")==next(iter(dates.values())) and prev.get("source_mode")==mode and prev.get("official_discount_observations")==observations:
             report["state"]="unchanged"
+            if args.refresh_verified_time:
+                # Verify that the old published status is itself coherent before a timestamp-only write.
+                expected={"base":{k:merged["base"][k] for k in sorted(BASE_KEYS)},"add":merged["add"]}
+                require(prev.get("state")=="manual_validated" and prev.get("manual_validated_fields")==FIELD_COUNT
+                        and prev.get("validated_fields")==0 and prev.get("verified_values")==expected,"기존 검증 상태 불일치 — 시각만 갱신할 수 없음")
+                prior=datetime.fromisoformat(prev["checked_at"])
+                require(prior.tzinfo is not None,"기존 검증 시각 시간대 오류")
+                # Site displays KST minutes. No duplicate commit within the same visible minute;
+                # never move the published verification time backwards.
+                if stamp.astimezone(KST).replace(second=0,microsecond=0)>prior.astimezone(KST).replace(second=0,microsecond=0):
+                    status=copy.deepcopy(prev)
+                    status["checked_at"]=report["checked_at"]
+                    atomic(SITE/"rate_status.json",dump(status))
+                    report["state"]="verification_refreshed"
+                report["published_checked_at"]=report["checked_at"] if report["state"]=="verification_refreshed" else prev["checked_at"]
         else:
             patched=patch_script(script,match,merged)
             patched,n=re.subn(r"const RATE_REVISION = '[^']+';",f"const RATE_REVISION = '{rev}';",patched)

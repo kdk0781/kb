@@ -24,7 +24,7 @@ class AssistApp:
         self.root=root;self.c=u.config();self.draft=a.Draft(self.c)
         self.active=None;self.armed=False;self.last_sequence=None;self.last_hash=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.4 SMART ASSIST");root.geometry("1150x790");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.4.1 SMART ASSIST");root.geometry("1150x790");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
@@ -292,10 +292,10 @@ class AssistApp:
                 messagebox.showerror("RATE GUARD","검증 이후 데이터 변경 — 다시 검증하세요.");return
             detail="\n".join(f"{x['key']}: {x['before']} → {x['after']}" for x in v["changes"]) or "금리 값 변경 없음"
             self.show_compare(local["comparison"],"GitHub 업로드 전 금리 비교")
-            if messagebox.askyesno("GitHub 자동 업로드",f"수동 자료 29/29 · 공시일 {v['date']}\n변경 {len(v['changes'])}개\n\n{detail}\n\n검증된 자료를 기존 kb/main에 자동 커밋 및 Push하시겠습니까?"):
+            if messagebox.askyesno("GitHub 자동 업로드",f"수동 자료 29/29 · 공시일 {v['date']}\n변경 {len(v['changes'])}개\n\n{detail}\n\n금리가 같으면 검증 시각만 갱신합니다(동일 분 중복 방지).\n검증된 자료를 기존 kb/main에 자동 커밋 및 Push하시겠습니까?"):
                 self.job(lambda:p.publish(path,plan),self.done)
             else:self.status.set("업로드 취소 — 사이트 수정 없음")
-        self.job(lambda:p.prepare(path),confirmed)
+        self.job(lambda:p.prepare(path,refresh_status=True),confirmed)
     def done(self,result):
         self.status.set(result["message"])
         messagebox.showinfo("GitHub 결과",result["message"]+("\n"+result["commit"] if result.get("commit") else ""))
