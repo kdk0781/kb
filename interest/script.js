@@ -3,11 +3,11 @@
    ====================================================== */
 
 /* ======================================================
-   0. 앱 버전 — sw.js의 VERSION과 반드시 동일하게 유지
-      배포 시 두 파일 모두 같이 올릴 것
-      버전이 바뀌면 → 이번 주 공지 닫기 설정이 초기화됨
+   0. 앱 버전 — 금리 데이터 버전과 분리
+      APP_VERSION 변경시에만 공지 닫기 설정 초기화
    ====================================================== */
-const APP_VERSION = 'kb-interest-v6';
+const APP_VERSION = 'kb-interest-smart-v1';
+const RATE_REVISION = 'manual-initial';
 
 /* ======================================================
    1. 금리 데이터
@@ -153,12 +153,12 @@ function renderContent() {
                     <div class="price-box ${isBest ? 'target' : ''}">
                         <span class="label">전자계약 O</span>
                         <span class="value">${onVal.toFixed(2)}<small>%</small></span>
-                        <span class="formula">${i.b} + ${i.a} − 1.10</span>
+                        <span class="formula">${i.b} + ${i.a} − ${r.base.primeOn.toFixed(2)}</span>
                     </div>
                     <div class="price-box">
                         <span class="label">전자계약 X</span>
                         <span class="value">${offVal.toFixed(2)}<small>%</small></span>
-                        <span class="formula">${i.b} + ${i.a} − 0.90</span>
+                        <span class="formula">${i.b} + ${i.a} − ${r.base.primeOff.toFixed(2)}</span>
                     </div>
                 </div>
             </article>`;
@@ -211,7 +211,7 @@ async function refreshData() {
     try {
         if ('serviceWorker' in navigator) {
             const regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map(reg => reg.update()));
+            await Promise.all(regs.filter(reg => reg.scope === new URL("./", location.href).href).map(reg => reg.update()));
         }
     } catch (e) { console.warn('SW update:', e); }
 
@@ -220,13 +220,13 @@ async function refreshData() {
     try {
         if ('caches' in window) {
             const names = await caches.keys();
-            await Promise.all(names.map(n => caches.delete(n)));
+            await Promise.all(names.filter(n => n.startsWith("kb-interest-")).map(n => caches.delete(n)));
         }
     } catch (e) { console.warn('Cache clear:', e); }
 
     // sessionStorage / localStorage 캐시 키 정리
     try {
-        sessionStorage.clear();
+        // 다른 KB 페이지의 세션은 유지합니다.
         // notice key는 유지 (사용자 설정이므로)
     } catch (e) { /* ignore */ }
 
@@ -345,7 +345,33 @@ window.addEventListener('beforeinstallprompt', e => {
 document.addEventListener('DOMContentLoaded', () => {
     renderSummary();
     renderContent();
+    renderRateStatus();
     startClock();
     showNotice();
     console.log('KB 금리표 로드 완료');
 });
+
+/* RATE GUARD: 마지막 검증일과 금리 버전의 일치 여부만 표시 */
+async function renderRateStatus() {
+    const el = document.getElementById('rate-status');
+    if (!el) return;
+    try {
+        const res = await fetch('./rate_status.json', {cache:'no-store'});
+        if (!res.ok) throw Error('status');
+        const status = await res.json();
+        if (status.state !== 'verified' || status.rate_revision !== RATE_REVISION ||
+            status.validated_fields !== 24 || !status.verified_values ||
+            !['mor5','mor2','ncofix','scofix'].every(k => status.verified_values.base?.[k] === r.base[k]) ||
+            !Object.keys(r.add).every(g => Object.keys(r.add[g]).every(k => status.verified_values.add?.[g]?.[k] === r.add[g][k])) || !/^\d{4}-\d{2}-\d{2}$/.test(status.disclosure_date || '')) {
+            el.textContent = '수동 보존 금리 · 공식 공시 자동 검증 전';
+            return;
+        }
+        const checked = new Date(status.checked_at);
+        if (!Number.isFinite(checked.getTime())) throw Error('date');
+        const date = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'}).format(checked);
+        const stale = Date.now() - checked.getTime() > 3*86400000 || !navigator.onLine;
+        el.textContent = `마지막 공시 검증: ${status.disclosure_date} · 확인 ${date} (KST) · 24/24 · 우대·스트레스 수동${stale?' · 최신 여부 재확인 필요':''}`;
+    } catch (_) {
+        el.textContent = '검증 상태 확인 불가 · 표시 금리 최신 여부 확인 필요';
+    }
+}

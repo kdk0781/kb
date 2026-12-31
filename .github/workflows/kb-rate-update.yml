@@ -1,0 +1,117 @@
+name: KB SMART RATE
+on:
+  schedule:
+    - cron: '30 23 * * 0-4'
+    - cron: '30 0 * * 1-5'
+    - cron: '0 2,5,8 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      command:
+        description: 'check-api (preview), update, repair, deploy'
+        type: choice
+        options: [check-api, update, repair, deploy]
+        default: check-api
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: kb-smart-rate-main
+  cancel-in-progress: false
+jobs:
+  rate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: read
+    outputs:
+      publish: ${{ steps.run.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.KB_RATE_PUSH_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test
+        run: python -m unittest discover -s kb-rate/tests -v
+      - name: Optional JS renderer
+        if: github.event_name != 'push'
+        run: |
+          if python -c 'import json,sys;sys.exit(not any(s.get("render_js") for s in json.load(open("kb-rate/rate_sources.json"))["sources"].values()))'; then
+            python -m pip install playwright
+            python -m playwright install --with-deps chromium
+          fi
+      - name: Collect and commit
+        id: run
+        env:
+          MODE: ${{ vars.KB_RATE_DEPLOY_MODE }}
+          COMMAND: ${{ inputs.command }}
+          EVENT: ${{ github.event_name }}
+          HAS_PAT: ${{ secrets.KB_RATE_PUSH_TOKEN != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT" == push || "$COMMAND" == deploy ]]; then
+            if [[ "$MODE" == pages ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          if [[ "$EVENT" == schedule ]]; then
+            COMMAND=check-api
+            if [[ "$MODE" == pages || "$MODE" == branch ]]; then COMMAND=update; fi
+          fi
+          COMMAND=${COMMAND:-check-api}
+          if [[ "$COMMAND" != check-api ]]; then
+            if [[ "$MODE" != pages && "$MODE" != branch ]]; then
+              echo "::error::Set KB_RATE_DEPLOY_MODE only after verification"; exit 2
+            fi
+            if [[ "$MODE" == branch && "$HAS_PAT" != true ]]; then
+              echo "::error::Branch Pages mode requires KB_RATE_PUSH_TOKEN"; exit 2
+            fi
+          fi
+          python kb-rate/update.py "$COMMAND"
+          if [[ "$COMMAND" == check-api ]]; then exit 0; fi
+          git add -- interest/script.js interest/index.html interest/rate_status.json interest/rate_history.json
+          if ! git diff --cached --quiet; then
+            git config user.name "kb-rate-bot"
+            git config user.email "kb-rate-bot@users.noreply.github.com"
+            git commit -m "chore: update verified KB rates"
+            # Do not force push or overwrite a concurrent manual update.
+            git push origin HEAD:main
+          fi
+          if [[ "$MODE" == pages ]]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Diagnostic artifact
+        if: always() && github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kb-rate-diagnostics
+          path: kb-rate/last_check.json
+          if-no-files-found: ignore
+      - name: Prepare whole existing static website
+        if: steps.run.outputs.publish == 'true'
+        run: |
+          mkdir -p /tmp/kb-pages
+          # Preserve the whole repository site, not just /interest/.
+          git archive HEAD | tar -x -C /tmp/kb-pages
+          rm -rf /tmp/kb-pages/.github /tmp/kb-pages/kb-rate /tmp/kb-pages/KB_RATE_Run.bat /tmp/kb-pages/KB_RATE_README.md
+      - name: Upload Pages
+        if: steps.run.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: /tmp/kb-pages
+  deploy:
+    needs: rate
+    if: needs.rate.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
