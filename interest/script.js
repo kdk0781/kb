@@ -104,8 +104,15 @@ function renderContent() {
             warn: true,
             id: 'sgi'
         },
-        { title: '일반부동산 담보대출', 
-          desc: Object.values(r.add.office).every(Number.isFinite) ? '오피스텔 담보대출  · 잔금일 기준(포함) <strong>50일 전</strong>부터 접수', warn: false, id: 'office' }
+         {
+             title: '일반부동산 담보대출',
+             desc: Object.values(r.add.office).every(Number.isFinite)
+                 ? '오피스텔 담보대출 · 잔금일 기준(포함) <strong>50일 전</strong>부터 접수'
+                 : '오피스텔 담보대출 · 금리 확인 중',
+             warn: false,
+             id: 'office'
+         }
+
     ];
 
     let html = '';
