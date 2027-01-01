@@ -1,4 +1,4 @@
-"""v1.5 SMART QUICK UPDATE: user-confirmed public disclosures."""
+"""v1.6 SMART VISION: user-confirmed public disclosures."""
 import copy
 import hashlib
 import json
@@ -104,6 +104,7 @@ def validate_record(c,sid,rec,stamp=None):
     u.require(rec["date_source"] in ("copied_table","user_confirmed"),"날짜 출처 오류")
     confirmed=datetime.fromisoformat(rec["confirmed_at"])
     u.require(confirmed.tzinfo is not None and 0<=(stamp-confirmed).total_seconds()+1,"저장 확인 시각 오류")
+    u.require(rec.get("capture_method","legacy_manual") in ("legacy_manual","vision_user_confirmed","manual_text","previous_reconfirmed"),"수집 방식 오류")
     rows=rec["rows"]
     u.require(isinstance(rows,list) and len(rows)==len(u.SOURCE_KEYS[sid]),"상품 금리 행 수 오류")
     keys=set()
@@ -186,11 +187,12 @@ def comparison(c,records,old=None):
 def preview(draft,path=None,report_path=None):
     report_path=Path(report_path or REPORT)
     count,rows=draft.progress()
-    report={"version":"1.5","source_mode":"manual_csv","state":"blocked",
+    report={"version":"1.6","source_mode":"manual_csv","state":"blocked",
             "source_count":count,"expected_sources":8,"observed_add_fields":rows,
             "checked_at":u.now().isoformat(timespec="seconds"),"expected_fields":29,
             "manual_validated_fields":0,"official_online_validated_fields":0,
-            "source_confirmed_at":{sid:record["confirmed_at"] for sid,record in draft.records.items()}}
+            "source_confirmed_at":{sid:record["confirmed_at"] for sid,record in draft.records.items()},
+            "source_capture_methods":{sid:record.get("capture_method","legacy_manual") for sid,record in draft.records.items()}}
     try:
         path=draft.csv(path)
         result=h.preflight(path)

@@ -13,6 +13,7 @@ import publish as p
 import update as u
 import quick_update as q
 import quick_nav as nav
+import vision as v
 
 def seq():
     if sys.platform=="win32":
@@ -25,16 +26,17 @@ class AssistApp:
     def __init__(self,root):
         self.root=root;self.c=u.config();self.draft=a.Draft(self.c)
         self.active=None;self.armed=False;self.last_sequence=None;self.last_hash=None
+        self.vision_part=None;self.vision_sid=None
         self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.5 SMART QUICK UPDATE");root.geometry("1190x850");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.6 SMART VISION");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
         style.configure("Treeview",rowheight=29)
         frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
-        ttk.Label(frame,text="KB SMART RATE  |  QUICK UPDATE",style="Title.TLabel").pack(anchor="w")
-        ttk.Label(frame,text="공식 페이지 직접 확인 → 주소 및 금리표 복사(Ctrl+C) → 상품 확인·등록 → 전체 검증 → GitHub 업로드",
+        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="공식 페이지 열기 → 공개 금리표 화면 인식 / 기존 복사 방식 → 확인·등록 → 전체 검증 → GitHub 업로드",
                   wraplength=1100).pack(anchor="w",pady=(4,7))
         self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
         self.bar=ttk.Progressbar(frame,maximum=8);self.bar.pack(fill="x",pady=(4,9))
@@ -64,6 +66,8 @@ class AssistApp:
         row=ttk.Frame(right);row.pack(fill="x")
         self.button(row,"클립보드 감지 시작",self.arm).pack(side="left")
         self.button(row,"감지 중지",self.disarm).pack(side="left",padx=5)
+        self.button(row,"금리표 화면 자동 인식",self.vision_capture).pack(side="left",padx=5)
+        self.button(row,"OCR 누적 초기화",self.vision_reset).pack(side="left")
         ttk.Label(right,text="① 실제 공식 페이지 주소 (주소창 Ctrl+L → Ctrl+C)").pack(anchor="w",pady=(8,0))
         self.url_var=tk.StringVar();self.url=ttk.Entry(right,textvariable=self.url_var);self.url.pack(fill="x")
         ttk.Label(right,text="② 공시일 (표와 함께 복사하면 자동 추출, 없으면 YYYYMMDD 직접 입력)").pack(anchor="w",pady=(8,0))
@@ -131,6 +135,7 @@ class AssistApp:
     def set_active(self,sid):
         if self.active==sid:return
         self.stop_nav();self.disarm();self.active=sid
+        self.vision_part=None;self.vision_sid=None
         self.loading=True
         self.title.set(f"{h.LABELS[sid]}  |  {u.SOURCE_CODES[sid]}  |  {len(u.SOURCE_KEYS[sid])}행")
         for widget in (self.url,self.date):widget.delete(0,"end")
@@ -217,7 +222,8 @@ class AssistApp:
             lines=[f"{a.KEY_LABELS[r['row']]}: {r['basis_rate']} / {r['spread_rate']} / {r['official_discount']} / {r['lowest_rate']} / {r['highest_rate']}" for r in rec["rows"]]
             question=f"{h.LABELS[sid]} · 공시일 {rec['date']}\n기준 / 가산 / 우대 / 최저 / 최고\n\n"+"\n".join(lines)+"\n\n공식 페이지를 직접 열어 상품, 조건, 공시일, 모든 숫자가 완전히 동일한 것을 확인했습니까? 하나라도 다르면 아니오를 누르고 새 금리표를 복사하세요."
             if not messagebox.askyesno("공식 금리 동일 확인",question):return
-            self.draft.add(sid,q.confirm_unchanged(self.c,sid,rec,True))
+            renewed=q.confirm_unchanged(self.c,sid,rec,True);renewed["capture_method"]="previous_reconfirmed"
+            self.draft.add(sid,renewed)
             self.refresh();self.next_open()
         except Exception as e:messagebox.showerror("RATE GUARD",str(e))
     def next_open(self):
@@ -244,6 +250,7 @@ class AssistApp:
     def consume(self,text):
         kind,value=a.classify(text)
         if kind=="ignore":return
+        self.vision_part=None;self.vision_sid=None
         self.confirm.set(False);self.first.set(False)
         if kind=="url":
             # Rejecting wrong address also clears pending table and date, avoiding stale pairing.
@@ -271,9 +278,78 @@ class AssistApp:
                     raise u.GuardError("표 공시일과 이전 입력 날짜 불일치 — 실제 날짜를 확인하세요")
                 self.date.delete(0,"end");self.date.insert(0,date);self.date_hint.set("표 안에서 자동 추출")
             self.status.set("금리표 자동 인식 완료. 주소와 공시일, 상품 조건 확인 후 등록하세요.")
+    def vision_reset(self):
+        self.vision_part=None;self.vision_sid=None
+        self.confirm.set(False);self.first.set(False)
+        self.text.delete("1.0","end");self.text.edit_modified(False)
+        self.date.delete(0,"end");self.date_hint.set("미확인")
+        self.status.set("OCR 누적만 초기화했습니다. 등록 자료와 사이트는 유지됩니다.")
+    def vision_capture(self):
+        if self.busy or not self.active:return
+        self.disarm()
+        try:
+            u.require(not self.restore_failed,"이전 자료 복구 실패 — 새 작업 시작 필요")
+            a.check_url(self.c,self.active,self.url.get())
+            exe=v.check_engine()
+        except Exception as e:
+            messagebox.showerror("SMART VISION",str(e)+"\n실제 주소창 Ctrl+L, Ctrl+C 후 주소 인식 여부를 확인하세요.");return
+        if not messagebox.askokcancel("공개 금리표 인식","확인 후 4초 안에 선택 상품의 국민은행 공개 금리표 브라우저를 앞으로 가져오세요.\n금리표 헤더와 전체 숫자가 보이도록 필요시 확대/축소하세요.\n활성 브라우저 창만 PC에서 인식하며 이미지는 저장하거나 전송하지 않습니다. 로그인/개인정보 화면은 열지 마세요."):return
+        self.busy=True
+        for b in self.action_buttons:b.state(["disabled"])
+        sid=self.active
+        self.status.set("4초 후 활성 브라우저 금리표를 촬영합니다…")
+        self.root.iconify()
+        self.root.after(4000,lambda:self.vision_grab(sid,exe))
+    def vision_grab(self,sid,exe):
+        try:image=v.capture_browser()
+        except Exception as e:
+            self.root.deiconify();self.busy=False
+            for b in self.action_buttons:b.state(["!disabled"])
+            messagebox.showerror("SMART VISION",str(e));return
+        self.root.deiconify();self.root.lift()
+        self.status.set("OCR 3종 이미지 전처리/인식 중… 금리 산식 및 일치값 검사")
+        def work():
+            try:self.jobs.put((True,v.recognize(self.c,sid,image,exe),lambda part:self.vision_result(sid,part)))
+            except Exception as e:self.jobs.put((False,"OCR 인식 실패: "+str(e)+" — 금리표 확대/헤더 포함 후 다시 인식 또는 기존 복사 사용",None))
+        threading.Thread(target=work,daemon=True).start()
+        self.root.after(100,self.poll_job)
+    def vision_result(self,sid,part):
+        if sid!=self.active:return
+        try:
+            a.check_url(self.c,sid,self.url.get())
+            merged=v.combine(self.c,sid,self.vision_part if self.vision_sid==sid else None,part)
+            manual=self.date.get().strip()
+            if manual:manual=a.check_date(manual,self.c,u.now())
+            if merged["date"]:
+                a.check_date(merged["date"],self.c,u.now())
+                u.require(not manual or manual==merged["date"],"OCR 공시일과 입력 날짜 불일치")
+            text=v.canonical(self.c,sid,merged)
+            self.vision_part=merged;self.vision_sid=sid
+            self.text.delete("1.0","end");self.text.insert("1.0",text);self.text.edit_modified(False)
+            self.date.delete(0,"end")
+            if merged["date"]:self.date.insert(0,merged["date"]);self.date_hint.set("OCR 2회 이상 일치")
+            elif manual:self.date.insert(0,manual);self.date_hint.set("직접 입력한 공시일")
+            else:self.date_hint.set("공시일 미인식 — 직접 확인/입력")
+            self.confirm.set(False);self.first.set(False)
+            missing=u.SOURCE_KEYS[sid]-set(merged["rows"])
+            if missing:
+                self.status.set(f"OCR {len(merged['rows'])}/{len(u.SOURCE_KEYS[sid])}행 누적. 나머지 표 헤더·행·제목을 화면에 표시하여 다시 인식하세요.")
+                messagebox.showinfo("부분 인식","미인식: "+", ".join(a.KEY_LABELS[k] for k in sorted(missing)));return
+            if not self.date.get().strip():
+                self.status.set("금리표 인식 완료 — 공식 공시일 직접 입력, 숫자 대조 후 기존 등록 버튼을 사용하세요.");return
+            rec=a.parse_record(self.c,sid,text,self.url.get(),self.date.get(),True)
+            lines=[f"{a.KEY_LABELS[r['row']]}: {r['basis_rate']} / {r['spread_rate']} / {r['official_discount']} / {r['lowest_rate']} / {r['highest_rate']}" for r in rec["rows"]]
+            prompt=f"{h.LABELS[sid]} · 공시일 {rec['date']}\n기준 / 가산 / 우대 / 최저 / 최고\n\n"+"\n".join(lines)+"\n\n실제 공식 페이지 주소·공시일·대출조건과 모든 숫자를 직접 대조해 일치합니까? 예: 등록 후 다음 상품, 아니오: 미등록."
+            if messagebox.askyesno("OCR 금리 검증 및 등록",prompt):
+                self.confirm.set(True);self.accept(True)
+            else:self.status.set("OCR 미등록 — 공식 표와 확인 후 등록하거나 다시 인식하세요.")
+        except Exception as e:messagebox.showerror("SMART VISION / RATE GUARD",str(e))
     def record(self):
         if self.restore_failed:raise u.GuardError("저장 작업 복구 실패 — 새 작업 시작으로 먼저 초기화하세요")
-        return a.parse_record(self.c,self.active,self.text.get("1.0","end-1c"),self.url.get(),self.date.get(),self.confirm.get(),self.first.get() if self.active=="mort" else False)
+        text=self.text.get("1.0","end-1c")
+        rec=a.parse_record(self.c,self.active,text,self.url.get(),self.date.get(),self.confirm.get(),self.first.get() if self.active=="mort" else False)
+        rec["capture_method"]="vision_user_confirmed" if self.vision_sid==self.active and self.vision_part and text==v.canonical(self.c,self.active,self.vision_part) else "manual_text"
+        return rec
     def check_one(self):
         self.disarm()
         try:
@@ -351,6 +427,7 @@ class AssistApp:
         self.busy=False
         for b in self.action_buttons:b.state(["!disabled"])
         if ok:done(data)
+        elif done is None:self.status.set("OCR 인식 중단 — 기존 등록 금리 유지");messagebox.showerror("SMART VISION",data)
         else:self.status.set("중단 — 기존 사이트/로컬 Git 확인");messagebox.showerror("RATE GUARD / GitHub",data)
     def upload(self):
         self.disarm()
@@ -376,6 +453,9 @@ class AssistApp:
 def main():
     a.FOLDER.mkdir(parents=True,exist_ok=True)
     lock=q.SessionLock();bridge=q.LegacyBridge()
+    if sys.platform=="win32":
+        try:ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except Exception:pass
     root=tk.Tk();root.withdraw()
     try:
         lock.acquire()
