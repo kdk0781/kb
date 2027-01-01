@@ -31,7 +31,7 @@ class AssistApp:
         self.vision_jobs=queue.Queue()
         self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.6.3 SMART TEXT");root.geometry("1190x850");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.6.4 SMART TEXT");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))

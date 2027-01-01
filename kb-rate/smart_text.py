@@ -47,6 +47,16 @@ def extract(c,sid,text):
     u.require(len(found)==(2 if sid=="mort" else 1),"금리표 헤더 수 불일치 — 해당 상품 표만 복사하세요")
     labels={u.norm(x):k for k,ls in c["sources"][sid]["rows"].items() for x in ls}
     if sid=="mort":labels.update({"금융채5년":"bond5","금융채60개월":"bond5","금융채6개월":"ignore6","금융채12개월":"ignore12","금융채1년":"ignore12"})
+    # KB still displays discontinued balance COFIX rows in some variable products.
+    # These are NOT new-balance COFIX, and have no website mapping. Read and
+    # validate them so they do not interrupt the four required rows.
+    optional=set()
+    if sid!="mort" and u.SOURCE_KEYS[sid]==u.COFIX_KEYS:
+        for months in (6,12):
+            key=f"legacy_balance_{months}"
+            optional.add(key)
+            for name in (f"잔액COFIX{months}개월",f"잔액코픽스{months}개월"):
+                labels[u.norm(name)]=key
     pattern=r"[ \t\n]*(?P<label>"+"|".join(h.fuzzy_space(x) for x in sorted(labels,key=len,reverse=True))+r")[ \t\n]+"+r"[ \t\n]+".join("("+NUM+")" for _ in range(5))+r"[ \t]*(?=\n|$)"
     # NUM must not eat newline after final cell.
     pattern=pattern.replace(r"\s*[%％]?",r"[ \t]*[%％]?")
@@ -75,7 +85,12 @@ def extract(c,sid,text):
             ignored=set(table)-expected
             u.require(set(table)>=expected and (not ignored or role=="m5v" and ignored=={"ignore6","ignore12"}),"주택담보 표 구성/누락 행 확인 필요")
             table={k:vals for k,vals in table.items() if k in expected}
-        else:u.require(set(table)==u.SOURCE_KEYS[sid],"상품 표 누락/미확인 행")
+        else:
+            expected=u.SOURCE_KEYS[sid]
+            missing=expected-set(table)
+            u.require(not missing and set(table)-expected<=optional,
+                      "상품 표 누락/미확인 행: "+", ".join(sorted(missing)))
+            table={k:vals for k,vals in table.items() if k in expected}
         u.require(not set(rows)&set(table),"금리표 간 중복 행")
         rows.update(table)
     if sid=="mort":u.require(set(roles)=={"m5","m5v"},"혼합형 및 변동형 두 표 필요")

@@ -31,7 +31,7 @@ class VisionTests(unittest.TestCase):
             self.assertEqual(draft.progress(),(8,25))
             self.assertEqual(report["manual_validated_fields"],29)
             self.assertEqual(report["official_online_validated_fields"],0)
-            self.assertEqual(report["version"],"1.6.3")
+            self.assertEqual(report["version"],"1.6.4")
     def test_date_extraction_and_disagreement(self):
         lines=self.fixture("office");self.assertEqual(self.parsed("office")["date"],self.stamp.date().isoformat())
         newer=(self.stamp-u.timedelta(days=1)).date().isoformat()
