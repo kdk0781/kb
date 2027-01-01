@@ -260,7 +260,7 @@ def recognize(c,sid,image,exe=None,*,scope="auto",first_variable=False,diagnosti
             for i,g in enumerate(pair):
                 top=max(0,g.ys[0]-100,pair[i-1].ys[-1]+1 if i else 0)
                 if g.ys[0]-top<10:continue
-                crop=image.crop((g.left,top,g.right,g.ys[0]))
+                crop=image.crop((max(0,g.left-int((g.right-g.left)*.32)),top,g.right,g.ys[0]))
                 try:lines=scan(crop,exe,6,3.0 if variant==0 else 4.0,variant==1)
                 except u.GuardError:continue
                 for line,conf in lines:

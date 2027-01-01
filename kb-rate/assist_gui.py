@@ -14,6 +14,7 @@ import update as u
 import quick_update as q
 import quick_nav as nav
 import vision as v
+import smart_text as st
 
 def seq():
     if sys.platform=="win32":
@@ -30,14 +31,14 @@ class AssistApp:
         self.vision_jobs=queue.Queue()
         self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.6.2 SMART VISION GRID");root.geometry("1190x850");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.6.3 SMART TEXT");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
         style.configure("Treeview",rowheight=29)
         frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
-        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION GRID",style="Title.TLabel").pack(anchor="w")
-        ttk.Label(frame,text="공식 페이지 열기 → 공개 금리표 화면 인식 / 기존 복사 방식 → 확인·등록 → 전체 검증 → GitHub 업로드",
+        ttk.Label(frame,text="KB SMART RATE  |  SMART TEXT",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="공식 페이지 열기 → 공개 페이지 Ctrl+A → Ctrl+C / OCR → 확인·등록 → 전체 검증 → GitHub 업로드",
                   wraplength=1100).pack(anchor="w",pady=(4,7))
         self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
         self.bar=ttk.Progressbar(frame,maximum=8);self.bar.pack(fill="x",pady=(4,9))
@@ -65,7 +66,7 @@ class AssistApp:
         self.title=tk.StringVar();ttk.Label(right,textvariable=self.title,style="Sub.TLabel").pack(anchor="w")
         self.capture=tk.StringVar(value="클립보드 감시 꺼짐");ttk.Label(right,textvariable=self.capture,foreground="#246b60",wraplength=720).pack(anchor="w",pady=5)
         row=ttk.Frame(right);row.pack(fill="x")
-        self.button(row,"클립보드 감지 시작",self.arm).pack(side="left")
+        self.button(row,"텍스트 감지 시작",self.arm).pack(side="left")
         self.button(row,"감지 중지",self.disarm).pack(side="left",padx=5)
         self.button(row,"금리표 화면 자동 인식",self.vision_capture).pack(side="left",padx=5)
         self.button(row,"OCR 누적 초기화",self.vision_reset).pack(side="left")
@@ -83,7 +84,7 @@ class AssistApp:
         datebar=ttk.Frame(right);datebar.pack(fill="x")
         self.date_var=tk.StringVar();self.date=ttk.Entry(datebar,width=18,textvariable=self.date_var);self.date.pack(side="left")
         self.date_hint=tk.StringVar(value="미확인");ttk.Label(datebar,textvariable=self.date_hint).pack(side="left",padx=6)
-        ttk.Label(right,text="③ 금리 및 이율 탭의 공개 금리표 전체 복사 (상품 제목·공시일·5개 헤더 포함)").pack(anchor="w",pady=(8,0))
+        ttk.Label(right,text="③ 공개 금리 및 이율 탭에서 Ctrl+A → Ctrl+C (드래그 불필요)").pack(anchor="w",pady=(8,0))
         holder=ttk.Frame(right);holder.pack(fill="both",expand=True)
         self.text=tk.Text(holder,height=8,wrap="word",font=("Malgun Gothic",10),undo=False)
         sc=ttk.Scrollbar(holder,command=self.text.yview);self.text.configure(yscrollcommand=sc.set);self.text.pack(side="left",fill="both",expand=True);sc.pack(side="right",fill="y")
@@ -167,7 +168,7 @@ class AssistApp:
             current=self.clipboard()
             if current is not None:self.last_hash=hashlib.sha256(current.encode("utf-8","surrogatepass")).digest()
         self.armed=True;self.capture.set(f"감지 중 ● {h.LABELS[self.active]} — 주소/공시일/금리표만 인식")
-        self.status.set("새로 복사한 내용만 인식합니다. 주소창 및 공개 금리표를 Ctrl+C 하세요.")
+        self.status.set("주소창 Ctrl+L/Ctrl+C 후 본문 클릭 → Ctrl+A/Ctrl+C. 금리표만 자동 추출합니다.")
     def disarm(self):
         self.armed=False;self.capture.set("클립보드 감시 꺼짐")
     def stop_nav(self):
@@ -269,12 +270,22 @@ class AssistApp:
             self.text.edit_modified(False);self.date_hint.set("미확인")
             try: a.check_url(self.c,self.active,value)
             except Exception: self.status.set("선택 상품과 다른 URL — 올바른 공식 주소를 다시 복사하세요");return
-            self.url.insert(0,value);self.status.set("공식 주소 인식 완료. 금리 및 이율 탭에서 금리표를 복사하세요.")
+            self.url.insert(0,value);self.status.set("공식 주소 인식 완료. 금리 및 이율 탭 본문 클릭 → Ctrl+A → Ctrl+C.")
         elif kind=="date":
             value=a.check_date(value,self.c,u.now())
             self.date.delete(0,"end");self.date.insert(0,value);self.date_hint.set("복사 공시일 (직접 대조)")
             self.status.set("공시일 인식 완료. 금리표와 같은 날짜인지 확인하세요.")
         elif kind=="table":
+            extracted=False
+            try:
+                value,table_date=st.extract(self.c,self.active,value)
+                extracted=True
+            except u.GuardError as e:
+                if not st.selected_snippet(value):
+                    self.text.delete("1.0","end");self.text.edit_modified(False)
+                    self.date.delete(0,"end");self.date_hint.set("미확인")
+                    self.status.set("전체 페이지 금리표 추출 실패 — "+str(e)+" / 해당 금리표만 복사해 주세요.")
+                    return
             previous_text=self.text.get("1.0","end-1c")
             prior_date=self.date.get().strip() if not previous_text else ""
             self.text.delete("1.0","end");self.text.insert("1.0",value);self.text.edit_modified(False)
@@ -288,7 +299,7 @@ class AssistApp:
                 if prior_date and a.check_date(prior_date,self.c,u.now())!=date:
                     raise u.GuardError("표 공시일과 이전 입력 날짜 불일치 — 실제 날짜를 확인하세요")
                 self.date.delete(0,"end");self.date.insert(0,date);self.date_hint.set("표 안에서 자동 추출")
-            self.status.set("금리표 자동 인식 완료. 주소와 공시일, 상품 조건 확인 후 등록하세요.")
+            self.status.set(("SMART TEXT: 금리표만 자동 추출 완료. " if extracted else "금리표 복사 인식 완료. ")+"주소·공시일·상품 조건과 숫자를 확인 후 등록하세요.")
     def vision_reset(self):
         self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
         self.confirm.set(False);self.first.set(False)

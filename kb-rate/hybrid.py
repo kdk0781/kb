@@ -29,6 +29,12 @@ def normalize_date(value):
 def mortgage_title(prefix):
     # Header must immediately follow a recognizable title, not merely a keyword elsewhere.
     lines=[line.strip() for line in prefix.splitlines() if line.strip()]
+    # Official KB text can place a date and a "대출금리표" caption below its title.
+    while lines and (u.norm(lines[-1]) in ("대출금리표","금리표","대출금리") or
+        re.fullmatch(r"(?:금리\s*기준일(?:자)?|공시\s*기준일(?:자)?|기준일(?:자)?|공시일(?:자)?)\s*[:：]?\s*\d{4}\s*[.년/\-]\s*\d{1,2}\s*[.월/\-]\s*\d{1,2}\s*(?:일|\.)?\s*(?:\(\s*연이율\s*,\s*[%％]\s*\))?",lines[-1])):
+        lines.pop()
+    if len(lines)>1 and re.fullmatch(r"\([^()]{1,45}\)",lines[-1]):
+        suffix=lines.pop();lines[-1]+=" "+suffix
     if not lines:return None
     m=re.fullmatch(r"KB\s*주택담보대출\s*[_\-]?\s*(혼합|변동|주기)(?:형)?(?:\s*\([^()\n]*\))?",lines[-1],re.I)
     if not m:return None

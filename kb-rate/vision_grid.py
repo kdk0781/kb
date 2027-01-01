@@ -34,7 +34,7 @@ def locate(image):
     gray=ImageOps.grayscale(image);w,h=gray.size
     if w<450 or h<260:return []
     pix=gray.load();groups=[]
-    minwidth=max(350,int(w*.30));step=2
+    minwidth=max(280,int(w*.18));step=2
     for y in range(max(4,int(h*.10)),h-3):
         # Ignore browser chrome; actual table rules are mid/light gray with brighter neighbors.
         flags=[pix[x,y]<248 and min(pix[x,y-2],pix[x,y+2])-pix[x,y]>=8
@@ -50,7 +50,7 @@ def locate(image):
         if len(ys)<3:continue
         gaps=[b-a for a,b in zip(ys,ys[1:]) if 13<=b-a<=85]
         if not gaps:continue
-        typical=median(gaps);maxgap=min(90,typical*1.65)
+        typical=median(gaps);maxgap=min(90,typical*1.42)
         chunks=[];chunk=[ys[0]]
         for yy in ys[1:]:
             if 13<=yy-chunk[-1]<=maxgap:chunk.append(yy)
@@ -196,8 +196,13 @@ def scan_table(c,image,g,exe,run,variant,notes):
     # Prefer physically detected vertical rules. Try candidate widths only with exact header proof.
     for xs in boundaries(g):
         y=g.ys
-        heads=[cell(image,xs[j],y[0],xs[j+1],y[1]) for j in range(1,6)]
+        # KB merges label and basis-number header into one cell (colspan=2).
+        heads=[cell(image,xs[0],y[0],xs[2],y[1])]+[cell(image,xs[j],y[0],xs[j+1],y[1]) for j in range(2,6)]
         header=read_cells(heads,exe,run,variant=variant)
+        if not order_of(header):
+            # Older separate header shape remains supported.
+            heads=[cell(image,xs[j],y[0],xs[j+1],y[1]) for j in range(1,6)]
+            header=read_cells(heads,exe,run,variant=variant)
         if not order_of(header):continue
         labs=[cell(image,xs[0],y[i],xs[1],y[i+1]) for i in range(1,len(y)-1)]
         nums=[cell(image,xs[j],y[i],xs[j+1],y[i+1]) for i in range(1,len(y)-1) for j in range(1,6)]
@@ -218,7 +223,14 @@ def recognize_pair(c,image,exe,run,notes,scan_context=None):
     pairs=[(x,y) for x in candidates for y in candidates if len(x.ys) in (7,9) and len(y.ys)==3 and
            x.ys[-1]<y.ys[0] and abs(x.left-y.left)<20 and abs(x.right-y.right)<20]
     if len(pairs)!=1:raise GridUnavailable("주택담보 두 표 경계가 명확하지 않음")
-    pair=pairs[0];attempts=[]; dates=[]
+    pair=pairs[0]
+    # The mixed table has only one data row; its first vertical line is absent
+    # from the merged header. Reuse proven same-width variable boundaries.
+    if pair[0].xs and not pair[1].xs:
+        x,y=pair
+        if abs(x.left-y.left)<=4 and abs(x.right-y.right)<=4:
+            pair=(x,Grid(y.left,y.right,y.ys,(y.left,*x.xs[1:-1],y.right)))
+    attempts=[]; dates=[]
     for variant in (0,1,2):
         # third pass uses separate binarization/segmentation variant; first two must agree.
         try:
