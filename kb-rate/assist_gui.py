@@ -30,13 +30,13 @@ class AssistApp:
         self.vision_jobs=queue.Queue()
         self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.6.1 SMART VISION FIX");root.geometry("1190x850");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.6.2 SMART VISION GRID");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
         style.configure("Treeview",rowheight=29)
         frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
-        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION FIX",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION GRID",style="Title.TLabel").pack(anchor="w")
         ttk.Label(frame,text="공식 페이지 열기 → 공개 금리표 화면 인식 / 기존 복사 방식 → 확인·등록 → 전체 검증 → GitHub 업로드",
                   wraplength=1100).pack(anchor="w",pady=(4,7))
         self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
@@ -72,9 +72,9 @@ class AssistApp:
         self.button(row,"OCR 진단 보기",self.vision_show_diagnostics).pack(side="left",padx=5)
         modebar=ttk.Frame(right);modebar.pack(fill="x",pady=(5,0))
         ttk.Label(modebar,text="주택담보 OCR 유형:").pack(side="left")
-        self.vision_mode=tk.StringVar(value="자동 (제목 기준)")
+        self.vision_mode=tk.StringVar(value="자동 (두 표 동시 인식)")
         self.vision_mode_box=ttk.Combobox(modebar,textvariable=self.vision_mode,width=29,state="readonly",
-            values=("자동 (제목 기준)","변동형 표만 (직접 확인)","혼합형 표만 (직접 확인)"))
+            values=("자동 (두 표 동시 인식)","변동형 표만 (직접 확인)","혼합형 표만 (직접 확인)"))
         self.vision_mode_box.pack(side="left",padx=5)
         ttk.Label(modebar,text="단일 표만 보이게 캡처").pack(side="left")
         ttk.Label(right,text="① 실제 공식 페이지 주소 (주소창 Ctrl+L → Ctrl+C)").pack(anchor="w",pady=(8,0))
@@ -145,7 +145,7 @@ class AssistApp:
         if self.active==sid:return
         self.stop_nav();self.disarm();self.active=sid
         self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
-        self.vision_mode.set("자동 (제목 기준)")
+        self.vision_mode.set("자동 (두 표 동시 인식)")
         self.vision_mode_box.configure(state="readonly" if sid=="mort" else "disabled")
         self.loading=True
         self.title.set(f"{h.LABELS[sid]}  |  {u.SOURCE_CODES[sid]}  |  {len(u.SOURCE_KEYS[sid])}행")
@@ -314,7 +314,7 @@ class AssistApp:
         scope={"변동형 표만 (직접 확인)":"m5v","혼합형 표만 (직접 확인)":"m5"}.get(self.vision_mode.get(),"auto") if self.active=="mort" else "auto"
         first=bool(self.active=="mort" and scope=="auto" and self.first.get())
         warning=("선택한 "+("변동형" if scope=="m5v" else "혼합형")+" 표만 화면에 보이게 하세요. 실제 공식 표 유형을 직접 확인한 경우에만 진행하세요.\n") if scope!="auto" else ("첫 표가 변동형임을 확인한 상태로 촬영합니다.\n" if first else "")
-        if not messagebox.askokcancel("공개 금리표 인식",warning+"확인 후 7초 안에 국민은행 공개 금리표 브라우저를 앞으로 가져오세요.\n금리표 헤더와 전체 숫자가 보이도록 조정하세요. 매핑이 끝날 때까지 프로그램은 최소화됩니다.\n이미지 저장·전송 없이 PC에서만 인식합니다. 개인/로그인 화면은 열지 마세요."):return
+        if not messagebox.askokcancel("공개 금리표 인식",warning+"확인 후 7초 안에 국민은행 공개 금리표 브라우저를 앞으로 가져오세요.\n주택담보 자동 모드는 변동형·혼합형 두 표의 전체 헤더와 숫자를 한 화면에 표시하세요. 매핑이 끝날 때까지 프로그램은 최소화됩니다.\n이미지 저장·전송 없이 PC에서만 인식합니다. 개인/로그인 화면은 열지 마세요."):return
         self.busy=True
         for b in self.action_buttons:b.state(["disabled"])
         self.vision_diagnostics=[]

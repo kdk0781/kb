@@ -237,10 +237,43 @@ def diagnostic_lines(lines):
             if re.search(r"금리|금융채|COFIX|코픽스|공시일|기준일|주택담보대출",line,re.I)
             and not re.search(r"https?://|주민등록|계좌번호|고객명|비밀번호",line,re.I)][:35]
 
+def grid_date(line):
+    date=a.explicit_date(line)
+    if date:return date
+    # KB public table date immediately before the explicit annual-rate unit marker.
+    m=re.search(r"(\d{4})\s*[.년/\-]\s*(\d{1,2})\s*[.월/\-]\s*(\d{1,2})\s*(?:일|\.)?\s*\(\s*연\s*이\s*율\s*[,，]\s*[%％]\s*\)",line)
+    if m:
+        try:return a.datetime(*map(int,m.groups())).date().isoformat()
+        except ValueError:raise u.GuardError("공시일 OCR 형식 오류") from None
+    return None
+
 def recognize(c,sid,image,exe=None,*,scope="auto",first_variable=False,diagnostics=None):
     exe=exe or check_engine()
     u.require(0<image.width*image.height<=MAX_PIXELS,"OCR 이미지 크기 초과")
     results=[]
+    # Use the actual visible table grid first for automatic mortgage mode.
+    if sid=="mort" and scope=="auto" and hasattr(image,"load"):
+        import vision_grid as grid
+        notes=diagnostics if diagnostics is not None else []
+        def context(pair,variant):
+            dates=set()
+            for i,g in enumerate(pair):
+                top=max(0,g.ys[0]-100,pair[i-1].ys[-1]+1 if i else 0)
+                if g.ys[0]-top<10:continue
+                crop=image.crop((g.left,top,g.right,g.ys[0]))
+                try:lines=scan(crop,exe,6,3.0 if variant==0 else 4.0,variant==1)
+                except u.GuardError:continue
+                for line,conf in lines:
+                    if conf<MIN_CONF:continue
+                    role=mortgage_role(line)
+                    u.require(not role or role==("m5v" if i==0 else "m5"),"격자 OCR 제목 구조 상충")
+                    date=grid_date(line)
+                    if date:dates.add(date)
+            u.require(len(dates)<=1,"격자 OCR 두 표 공시일 상충")
+            return next(iter(dates),None)
+        try:
+            return grid.recognize_pair(c,image,exe,run,notes,context)
+        except grid.GridUnavailable as e:notes.append("격자 인식 보류 — 기존 OCR 재시도: "+str(e))
     def take(img,spec):
         try:
             lines=scan(img,exe,*spec);results.append(lines)
