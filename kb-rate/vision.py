@@ -8,6 +8,9 @@ import update as u
 MIN_CONF=55
 MAX_PIXELS=24_000_000
 PASSES=((6,1.5,False),(11,2.0,False),(6,2.0,True))
+FOCUS_PASSES=((4,2.0,False),(11,2.4,False))
+SCOPE_AUTO="auto"
+SCOPES={"auto","m5","m5v"}
 BROWSERS={"chrome.exe","msedge.exe","firefox.exe","brave.exe","opera.exe","whale.exe","vivaldi.exe"}
 NUM=re.compile(r"[-+]?\d{1,2}\.\d{2}%?")
 HEADERS=[tuple(u.HEADERS),(*u.HEADERS[:3],"최고금리","최저금리")]
@@ -84,7 +87,7 @@ def words_to_lines(tsv):
     groups=[]
     for word in sorted(words,key=lambda x:x[1]):
         x,y,hh,_,_=word
-        eligible=[g for g in groups if abs(y-g[0])<=min(hh,g[1])*.55]
+        eligible=[g for g in groups if abs(y-g[0])<=min(hh,g[1])*.65]
         if eligible:
             g=min(eligible,key=lambda k:abs(y-k[0]));g[2].append(word)
         else:groups.append([y,hh,[word]])
@@ -103,67 +106,116 @@ def scan(image,exe,psm,scale,binary):
 
 def header_order(line):
     norm=u.norm(line)
+    norm=re.sub(r"\((?:%|%p)\)", "", norm)
     norm=re.sub(r"^(?:금리구분|금리종류|금리유형|구분)", "", norm)
     for order in HEADERS:
         pattern="".join("(?:"+"|".join(re.escape(u.norm(x)) for x in h.HEADER_ALIASES[k])+")" for k in order)
         if re.fullmatch(pattern,norm):return order
     return None
 
-def parse_lines(c,sid,lines):
-    """Return partial, explicit rows only. No digit repair, positional guessing or old-rate fill."""
+def mortgage_role(line):
+    # Exact product/title terms; never infer role from a nearby unrelated mention.
+    direct=h.mortgage_title(line)
+    if direct:return direct
+    norm=u.norm(line)
+    m=re.fullmatch(r"(?:kb)?주택담보대출[_·\-–—]?(?:금융채)?(?:5년|60개월)?[(]?(혼합|변동|주기)(?:형)?[)]?(?:\([^()]*\))?",norm)
+    if m:return "m5" if m.group(1)=="혼합" else "m5v"
+    return None
+
+def normalize_row(line):
+    # Recover only spaces around a visible decimal point / percent. No digit guesses.
+    line=line.replace("％","%")
+    line=re.sub(r"(?<=\d)\s*\.\s*(?=\d{2}(?:\s|%|$))",".",line)
+    return re.sub(r"(?<=\d)\s+%","%",line)
+
+def joined_headers(lines):
+    # Merge at most two adjacent header-only OCR lines if the complete 5-column order matches.
+    result=[];i=0
+    while i<len(lines):
+        line,conf=lines[i]
+        if i+1<len(lines) and not header_order(line) and header_order(line+" "+lines[i+1][0]):
+            result.append((line+" "+lines[i+1][0],min(conf,lines[i+1][1])));i+=2
+        else:result.append((line,conf));i+=1
+    return result
+
+def parse_lines(c,sid,lines,*,scope="auto",first_variable=False,partial=False,notes=None):
+    """Strict explicit labels and column arithmetic, with opt-in partial recovery."""
+    u.require(scope in SCOPES and (sid=="mort" or scope=="auto"),"상품 표 유형 오류")
     codes={code.upper() for line,_ in lines for code in re.findall(r"(?i)\bLN\d{8}\b",line)}
     u.require(not codes or codes=={u.SOURCE_CODES[sid]},"OCR 화면 상품 코드 불일치")
     aliases={u.norm(label):key for key,labels in c["sources"][sid]["rows"].items() for label in labels}
-    order=None;role=None;rows={};dates=set();headers=0
-    for line,conf in lines:
+    order=None;role=None;pending=None;rows={};dates=set();headers=0;errors=[]
+    def reject(msg):
+        if not partial:raise u.GuardError(msg)
+        errors.append(msg)
+    for line,conf in joined_headers(lines):
         line=line.strip()
         if not line:continue
         date=a.explicit_date(line)
         if date:
-            u.require(conf>=MIN_CONF,"공시일 OCR 신뢰도 부족")
-            dates.add(date)
-        title=h.mortgage_title(line) if sid=="mort" else None
+            if conf>=MIN_CONF:dates.add(date)
+            else:reject("공시일 OCR 신뢰도 부족")
+        title=mortgage_role(line) if sid=="mort" else None
         if title:
-            u.require(conf>=MIN_CONF,"주택담보 제목 OCR 신뢰도 부족")
-            role=title;order=None;continue
+            if conf<MIN_CONF:reject("주택담보 제목 OCR 신뢰도 부족");pending=None
+            else:
+                u.require(scope=="auto" or title==scope,"선택 표 유형과 실제 제목 불일치")
+                pending=title
+            role=None;order=None;continue
         new=header_order(line)
         if new:
-            u.require(conf>=MIN_CONF,"금리표 헤더 OCR 신뢰도 부족")
-            order=new;headers+=1;continue
+            headers+=1
+            if scope!="auto":u.require(headers==1,"단일 표 모드에서 여러 헤더 감지 — 해당 표만 화면에 표시")
+            role=pending;pending=None
+            if first_variable and scope=="auto" and headers==1:
+                u.require(role!="m5","첫 표 변동형 확인과 실제 혼합형 제목이 상충")
+                role=role or "m5v"
+            if scope!="auto":role=scope
+            if conf<MIN_CONF:reject("금리표 헤더 OCR 신뢰도 부족");order=None
+            else:order=new
+            continue
         if not order:continue
-        # Strictly five two-decimal values at EOL, a known row label at BOL.
-        fields=line.split()
+        fields=normalize_row(line).split()
         if len(fields)<6:continue
         label=u.norm("".join(fields[:-5]))
         key=aliases.get(label)
         if sid=="mort" and label in ("금융채5년","금융채60개월"):
-            u.require(role is not None,"금융채5년 혼합/변동 제목 포함하여 다시 인식")
+            if role is None:reject("금융채5년 혼합/변동 제목 포함 또는 확인 모드 선택");continue
             key=role
         if key is None:continue
-        u.require(conf>=MIN_CONF,f"{key}: OCR 신뢰도 부족")
-        u.require(all(NUM.fullmatch(x) for x in fields[-5:]),f"{key}: 소수점 2자리/열 인식 오류")
+        # A contradictory explicit title/scope is fatal; never silently discard it.
         u.require(not role or key==role or (role=="m5v" and key in u.COFIX_KEYS),"주택담보 표 제목 불일치")
+        if conf<MIN_CONF:reject(f"{key}: OCR 신뢰도 부족");continue
+        if not all(NUM.fullmatch(x) for x in fields[-5:]):reject(f"{key}: 소수점 2자리/열 인식 오류");continue
         data=dict(zip(order,[u.numeric(x.removeprefix("+")) for x in fields[-5:]]))
         b,s,d,lo,hi=[data[k] for k in u.HEADERS]
-        u.require(0<b<=15 and -5<=s<=15 and 0<=d<=10 and 0<lo<=hi<=25,"금리 범위 오류")
-        u.require(abs(b+s-d-lo)<=u.Decimal(".01") and abs(b+s-hi)<=u.Decimal(".01"),f"{key}: 금리 산식 불일치")
+        if not (0<b<=15 and -5<=s<=15 and 0<=d<=10 and 0<lo<=hi<=25):reject(f"{key}: 금리 범위 오류");continue
+        if not (abs(b+s-d-lo)<=u.Decimal(".01") and abs(b+s-hi)<=u.Decimal(".01")):reject(f"{key}: 금리 산식 불일치");continue
         vals=tuple(f"{data[k]:.2f}" for k in u.HEADERS)
         u.require(key not in rows,f"{key}: 중복 금리 행")
         rows[key]=vals
     u.require(len(dates)<=1,"서로 다른 공시일 인식")
-    u.require(bool(headers and rows),"공개 금리표 헤더 및 금리 행 미인식")
+    if notes is not None:notes.extend(errors)
+    u.require(bool(headers and rows),"; ".join(errors[:4]) or "공개 금리표 헤더 및 금리 행 미인식")
     return {"date":next(iter(dates),None),"rows":rows}
 
-def agreement(c,sid,attempts):
-    """Two distinct OCR passes agree on every accepted row and any OCR date."""
+def agreement(c,sid,attempts,*,scope="auto",first_variable=False,diagnostics=None):
+    """At least two passes agree per accepted row; conflicting valid readings block."""
     valid=[];errors=[]
-    for lines in attempts:
-        try:valid.append(parse_lines(c,sid,lines))
-        except u.GuardError as e:errors.append(str(e))
+    for i,lines in enumerate(attempts,1):
+        notes=[]
+        try:valid.append(parse_lines(c,sid,lines,scope=scope,first_variable=first_variable,partial=True,notes=notes))
+        except u.GuardError as e:
+            errors.append(str(e));notes.append(str(e))
+            # A human-selected single-table scope cannot override contrary evidence.
+            if scope!="auto" and ("상충" in str(e) or "불일치" in str(e) or "여러 헤더" in str(e)):
+                raise
+            if first_variable and "상충" in str(e):raise
+        if diagnostics is not None:
+            diagnostics.append(f"인식 {i}: "+(" / ".join(notes[:8]) or "후보 행 확인"))
     u.require(len(valid)>=2,"OCR 두 번 일치 실패: "+("; ".join(errors[:2]) or "표 확인 필요"))
     dates={x["date"] for x in valid if x["date"]}
     u.require(len(dates)<=1,"OCR 공시일 상충")
-    # Partial results are accepted only when every recognized row agrees in >=2 passes.
     rows={}
     for key in set().union(*(x["rows"] for x in valid)):
         values=[x["rows"][key] for x in valid if key in x["rows"]]
@@ -174,14 +226,38 @@ def agreement(c,sid,attempts):
     if date and sum(x["date"]==date for x in valid)<2:date=None
     return {"rows":rows,"date":date}
 
-def recognize(c,sid,image,exe=None):
+def focus_crop(image):
+    # Retain most of the width; ignore browser chrome, sidebars and desktop edges.
+    w,h=image.size
+    return image.crop((int(w*.06),int(h*.09),int(w*.95),h))
+
+def diagnostic_lines(lines):
+    # Do not retain browser URL, other tabs, account information, screenshots or unrelated text.
+    return [f"{conf:.0f} | {line[:180]}" for line,conf in lines
+            if re.search(r"금리|금융채|COFIX|코픽스|공시일|기준일|주택담보대출",line,re.I)
+            and not re.search(r"https?://|주민등록|계좌번호|고객명|비밀번호",line,re.I)][:35]
+
+def recognize(c,sid,image,exe=None,*,scope="auto",first_variable=False,diagnostics=None):
     exe=exe or check_engine()
     u.require(0<image.width*image.height<=MAX_PIXELS,"OCR 이미지 크기 초과")
     results=[]
-    for spec in PASSES:
-        try:results.append(scan(image,exe,*spec))
-        except u.GuardError:continue
-    return agreement(c,sid,results)
+    def take(img,spec):
+        try:
+            lines=scan(img,exe,*spec);results.append(lines)
+            if diagnostics is not None:
+                diagnostics.append(f"OCR 화면 인식 {len(results)} (PSM {spec[0]})")
+                diagnostics.extend(diagnostic_lines(lines))
+        except u.GuardError as e:
+            if diagnostics is not None:diagnostics.append(str(e))
+    for spec in PASSES:take(image,spec)
+    initial=None
+    try:initial=agreement(c,sid,results,scope=scope,first_variable=first_variable)
+    except u.GuardError:pass
+    needed=u.SOURCE_KEYS[sid] if scope=="auto" else ({"m5"} if scope=="m5" else {"m5v"}|u.COFIX_KEYS)
+    if initial is None or not needed<=set(initial["rows"]):
+        if hasattr(image,"crop") and hasattr(image,"size"):
+            for spec in FOCUS_PASSES:take(focus_crop(image),spec)
+    return agreement(c,sid,results,scope=scope,first_variable=first_variable,diagnostics=diagnostics)
 
 def combine(c,sid,prior,part):
     """Transactional merge, scoped to selected source. Conflict never overwrites."""

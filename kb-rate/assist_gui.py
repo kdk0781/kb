@@ -26,16 +26,17 @@ class AssistApp:
     def __init__(self,root):
         self.root=root;self.c=u.config();self.draft=a.Draft(self.c)
         self.active=None;self.armed=False;self.last_sequence=None;self.last_hash=None
-        self.vision_part=None;self.vision_sid=None
+        self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
+        self.vision_jobs=queue.Queue()
         self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.6 SMART VISION");root.geometry("1190x850");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.6.1 SMART VISION FIX");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
         style.configure("Treeview",rowheight=29)
         frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
-        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="KB SMART RATE  |  SMART VISION FIX",style="Title.TLabel").pack(anchor="w")
         ttk.Label(frame,text="공식 페이지 열기 → 공개 금리표 화면 인식 / 기존 복사 방식 → 확인·등록 → 전체 검증 → GitHub 업로드",
                   wraplength=1100).pack(anchor="w",pady=(4,7))
         self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
@@ -68,6 +69,14 @@ class AssistApp:
         self.button(row,"감지 중지",self.disarm).pack(side="left",padx=5)
         self.button(row,"금리표 화면 자동 인식",self.vision_capture).pack(side="left",padx=5)
         self.button(row,"OCR 누적 초기화",self.vision_reset).pack(side="left")
+        self.button(row,"OCR 진단 보기",self.vision_show_diagnostics).pack(side="left",padx=5)
+        modebar=ttk.Frame(right);modebar.pack(fill="x",pady=(5,0))
+        ttk.Label(modebar,text="주택담보 OCR 유형:").pack(side="left")
+        self.vision_mode=tk.StringVar(value="자동 (제목 기준)")
+        self.vision_mode_box=ttk.Combobox(modebar,textvariable=self.vision_mode,width=29,state="readonly",
+            values=("자동 (제목 기준)","변동형 표만 (직접 확인)","혼합형 표만 (직접 확인)"))
+        self.vision_mode_box.pack(side="left",padx=5)
+        ttk.Label(modebar,text="단일 표만 보이게 캡처").pack(side="left")
         ttk.Label(right,text="① 실제 공식 페이지 주소 (주소창 Ctrl+L → Ctrl+C)").pack(anchor="w",pady=(8,0))
         self.url_var=tk.StringVar();self.url=ttk.Entry(right,textvariable=self.url_var);self.url.pack(fill="x")
         ttk.Label(right,text="② 공시일 (표와 함께 복사하면 자동 추출, 없으면 YYYYMMDD 직접 입력)").pack(anchor="w",pady=(8,0))
@@ -135,7 +144,9 @@ class AssistApp:
     def set_active(self,sid):
         if self.active==sid:return
         self.stop_nav();self.disarm();self.active=sid
-        self.vision_part=None;self.vision_sid=None
+        self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
+        self.vision_mode.set("자동 (제목 기준)")
+        self.vision_mode_box.configure(state="readonly" if sid=="mort" else "disabled")
         self.loading=True
         self.title.set(f"{h.LABELS[sid]}  |  {u.SOURCE_CODES[sid]}  |  {len(u.SOURCE_KEYS[sid])}행")
         for widget in (self.url,self.date):widget.delete(0,"end")
@@ -250,7 +261,7 @@ class AssistApp:
     def consume(self,text):
         kind,value=a.classify(text)
         if kind=="ignore":return
-        self.vision_part=None;self.vision_sid=None
+        self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
         self.confirm.set(False);self.first.set(False)
         if kind=="url":
             # Rejecting wrong address also clears pending table and date, avoiding stale pairing.
@@ -279,11 +290,18 @@ class AssistApp:
                 self.date.delete(0,"end");self.date.insert(0,date);self.date_hint.set("표 안에서 자동 추출")
             self.status.set("금리표 자동 인식 완료. 주소와 공시일, 상품 조건 확인 후 등록하세요.")
     def vision_reset(self):
-        self.vision_part=None;self.vision_sid=None
+        self.vision_part=None;self.vision_sid=None;self.vision_diagnostics=[]
         self.confirm.set(False);self.first.set(False)
         self.text.delete("1.0","end");self.text.edit_modified(False)
         self.date.delete(0,"end");self.date_hint.set("미확인")
         self.status.set("OCR 누적만 초기화했습니다. 등록 자료와 사이트는 유지됩니다.")
+    def vision_show_diagnostics(self):
+        win=tk.Toplevel(self.root);win.title("SMART VISION · 최근 OCR 진단")
+        win.geometry("850x560")
+        ttk.Label(win,text="최근 인식한 금리 관련 OCR 텍스트 / 오류 (메모리만, 저장하지 않음)").pack(anchor="w",padx=10,pady=8)
+        box=tk.Text(win,wrap="word");scroll=ttk.Scrollbar(win,command=box.yview);box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right",fill="y");box.pack(fill="both",expand=True,padx=10,pady=5)
+        box.insert("1.0","\n".join(self.vision_diagnostics) or "아직 OCR 진단 없음");box.configure(state="disabled")
     def vision_capture(self):
         if self.busy or not self.active:return
         self.disarm()
@@ -292,29 +310,57 @@ class AssistApp:
             a.check_url(self.c,self.active,self.url.get())
             exe=v.check_engine()
         except Exception as e:
-            messagebox.showerror("SMART VISION",str(e)+"\n실제 주소창 Ctrl+L, Ctrl+C 후 주소 인식 여부를 확인하세요.");return
-        if not messagebox.askokcancel("공개 금리표 인식","확인 후 4초 안에 선택 상품의 국민은행 공개 금리표 브라우저를 앞으로 가져오세요.\n금리표 헤더와 전체 숫자가 보이도록 필요시 확대/축소하세요.\n활성 브라우저 창만 PC에서 인식하며 이미지는 저장하거나 전송하지 않습니다. 로그인/개인정보 화면은 열지 마세요."):return
+            messagebox.showerror("SMART VISION",str(e));return
+        scope={"변동형 표만 (직접 확인)":"m5v","혼합형 표만 (직접 확인)":"m5"}.get(self.vision_mode.get(),"auto") if self.active=="mort" else "auto"
+        first=bool(self.active=="mort" and scope=="auto" and self.first.get())
+        warning=("선택한 "+("변동형" if scope=="m5v" else "혼합형")+" 표만 화면에 보이게 하세요. 실제 공식 표 유형을 직접 확인한 경우에만 진행하세요.\n") if scope!="auto" else ("첫 표가 변동형임을 확인한 상태로 촬영합니다.\n" if first else "")
+        if not messagebox.askokcancel("공개 금리표 인식",warning+"확인 후 7초 안에 국민은행 공개 금리표 브라우저를 앞으로 가져오세요.\n금리표 헤더와 전체 숫자가 보이도록 조정하세요. 매핑이 끝날 때까지 프로그램은 최소화됩니다.\n이미지 저장·전송 없이 PC에서만 인식합니다. 개인/로그인 화면은 열지 마세요."):return
         self.busy=True
         for b in self.action_buttons:b.state(["disabled"])
+        self.vision_diagnostics=[]
         sid=self.active
-        self.status.set("4초 후 활성 브라우저 금리표를 촬영합니다…")
+        context=(self.url.get(),self.date.get(),self.text.get("1.0","end-1c"))
+        self.status.set("7초 후 활성 브라우저 금리표 촬영…")
         self.root.iconify()
-        self.root.after(4000,lambda:self.vision_grab(sid,exe))
-    def vision_grab(self,sid,exe):
+        self.root.after(7000,lambda:self.vision_grab(sid,exe,scope,first,context))
+    def vision_restore(self):
+        self.root.deiconify();self.root.lift()
+        try:
+            self.root.attributes("-topmost",True)
+            self.root.after(300,lambda:self.root.attributes("-topmost",False))
+        except tk.TclError:pass
+        self.busy=False
+        for b in self.action_buttons:b.state(["!disabled"])
+    def vision_grab(self,sid,exe,scope="auto",first=False,context=None,retry=0):
         try:image=v.capture_browser()
         except Exception as e:
-            self.root.deiconify();self.busy=False
-            for b in self.action_buttons:b.state(["!disabled"])
+            if retry<4 and any(token in str(e) for token in ("화면 앞","앞으로 가져오세요","활성 창이 변경")):
+                self.root.after(1000,lambda:self.vision_grab(sid,exe,scope,first,context,retry+1));return
+            self.vision_diagnostics=[str(e)]
+            self.vision_restore();self.status.set("촬영 중단 — 기존 등록 자료 유지")
             messagebox.showerror("SMART VISION",str(e));return
-        self.root.deiconify();self.root.lift()
-        self.status.set("OCR 3종 이미지 전처리/인식 중… 금리 산식 및 일치값 검사")
+        # Keep minimized while OCR is running; restore only after the result has been mapped.
+        self.status.set("OCR 재인식 및 금리 매핑 중…")
         def work():
-            try:self.jobs.put((True,v.recognize(self.c,sid,image,exe),lambda part:self.vision_result(sid,part)))
-            except Exception as e:self.jobs.put((False,"OCR 인식 실패: "+str(e)+" — 금리표 확대/헤더 포함 후 다시 인식 또는 기존 복사 사용",None))
+            notes=[]
+            try:
+                part=v.recognize(self.c,sid,image,exe,scope=scope,first_variable=first,diagnostics=notes)
+                self.vision_jobs.put((True,sid,context,part,notes))
+            except Exception as e:self.vision_jobs.put((False,sid,context,str(e),notes))
         threading.Thread(target=work,daemon=True).start()
-        self.root.after(100,self.poll_job)
+        self.root.after(100,self.vision_poll)
+    def vision_poll(self):
+        try:ok,sid,context,data,notes=self.vision_jobs.get_nowait()
+        except queue.Empty:self.root.after(100,self.vision_poll);return
+        self.vision_diagnostics=notes
+        if context is not None and (self.url.get(),self.date.get(),self.text.get("1.0","end-1c"))!=context:
+            self.vision_restore();messagebox.showerror("SMART VISION","인식 중 주소/공시일 변경 — 다시 인식하세요.");return
+        if ok:self.vision_result(sid,data)
+        else:
+            self.vision_restore();self.status.set("OCR 인식 중단 — 기존 등록 금리 유지")
+            messagebox.showerror("SMART VISION",data+"\nOCR 진단 보기에서 인식한 제목·헤더·행을 확인하세요.")
     def vision_result(self,sid,part):
-        if sid!=self.active:return
+        if sid!=self.active:self.vision_restore();return
         try:
             a.check_url(self.c,sid,self.url.get())
             merged=v.combine(self.c,sid,self.vision_part if self.vision_sid==sid else None,part)
@@ -333,17 +379,21 @@ class AssistApp:
             self.confirm.set(False);self.first.set(False)
             missing=u.SOURCE_KEYS[sid]-set(merged["rows"])
             if missing:
+                self.vision_restore()
                 self.status.set(f"OCR {len(merged['rows'])}/{len(u.SOURCE_KEYS[sid])}행 누적. 나머지 표 헤더·행·제목을 화면에 표시하여 다시 인식하세요.")
                 messagebox.showinfo("부분 인식","미인식: "+", ".join(a.KEY_LABELS[k] for k in sorted(missing)));return
             if not self.date.get().strip():
+                self.vision_restore()
                 self.status.set("금리표 인식 완료 — 공식 공시일 직접 입력, 숫자 대조 후 기존 등록 버튼을 사용하세요.");return
             rec=a.parse_record(self.c,sid,text,self.url.get(),self.date.get(),True)
+            self.vision_restore()
             lines=[f"{a.KEY_LABELS[r['row']]}: {r['basis_rate']} / {r['spread_rate']} / {r['official_discount']} / {r['lowest_rate']} / {r['highest_rate']}" for r in rec["rows"]]
             prompt=f"{h.LABELS[sid]} · 공시일 {rec['date']}\n기준 / 가산 / 우대 / 최저 / 최고\n\n"+"\n".join(lines)+"\n\n실제 공식 페이지 주소·공시일·대출조건과 모든 숫자를 직접 대조해 일치합니까? 예: 등록 후 다음 상품, 아니오: 미등록."
             if messagebox.askyesno("OCR 금리 검증 및 등록",prompt):
                 self.confirm.set(True);self.accept(True)
             else:self.status.set("OCR 미등록 — 공식 표와 확인 후 등록하거나 다시 인식하세요.")
-        except Exception as e:messagebox.showerror("SMART VISION / RATE GUARD",str(e))
+        except Exception as e:
+            self.vision_restore();messagebox.showerror("SMART VISION / RATE GUARD",str(e))
     def record(self):
         if self.restore_failed:raise u.GuardError("저장 작업 복구 실패 — 새 작업 시작으로 먼저 초기화하세요")
         text=self.text.get("1.0","end-1c")
@@ -447,7 +497,7 @@ class AssistApp:
         self.status.set(result["message"])
         messagebox.showinfo("GitHub 결과",result["message"]+("\n"+result["commit"] if result.get("commit") else ""))
     def close(self):
-        if self.busy:messagebox.showwarning("처리 중","Git 작업 종료 후 닫아 주세요.")
+        if self.busy:messagebox.showwarning("처리 중","OCR/Git 작업 종료 후 닫아 주세요.")
         else:self.stop_nav();self.disarm();self.root.destroy()
 
 def main():
