@@ -165,7 +165,7 @@ function renderContent() {
                 </div>
                 <div class="price-grid${isOffice ? ' single-rate' : ''}">
                     <div class="price-box ${isBest ? 'target' : ''}">
-                        <span class="label">${isOffice ? '고정 우대 0.90%p' : '전자계약 O'}</span>
+                        <span class="label">${isOffice ? '전자계약 X' : '전자계약 O'}</span>
                         <span class="value">${Number.isFinite(onVal) ? onVal.toFixed(2)+'<small>%</small>' : '미확인'}</span>
                         <span class="formula">${Number.isFinite(onVal) ? `${i.b} + ${i.a} − ${primeOn.toFixed(2)}` : '기준·가산 공시 확인 대기'}</span>
                     </div>
