@@ -11,6 +11,8 @@ import assist as a
 import hybrid as h
 import publish as p
 import update as u
+import quick_update as q
+import quick_nav as nav
 
 def seq():
     if sys.platform=="win32":
@@ -23,14 +25,15 @@ class AssistApp:
     def __init__(self,root):
         self.root=root;self.c=u.config();self.draft=a.Draft(self.c)
         self.active=None;self.armed=False;self.last_sequence=None;self.last_hash=None
+        self.nav_stop=None;self.nav_events=queue.Queue();self.nav_token=0;self.nav_thread=None
         self.busy=False;self.jobs=queue.Queue();self.action_buttons=[];self.loading=False;self.latest_preview=None
-        root.title("KB SMART RATE  v1.4.1 SMART ASSIST");root.geometry("1150x790");root.minsize(900,670)
+        root.title("KB SMART RATE  v1.5 SMART QUICK UPDATE");root.geometry("1190x850");root.minsize(900,670)
         style=ttk.Style(root)
         style.configure("Title.TLabel",font=("Malgun Gothic",17,"bold"),foreground="#173b54")
         style.configure("Sub.TLabel",font=("Malgun Gothic",10,"bold"))
         style.configure("Treeview",rowheight=29)
         frame=ttk.Frame(root,padding=15);frame.pack(fill="both",expand=True)
-        ttk.Label(frame,text="KB SMART RATE  |  SMART ASSIST",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frame,text="KB SMART RATE  |  QUICK UPDATE",style="Title.TLabel").pack(anchor="w")
         ttk.Label(frame,text="공식 페이지 직접 확인 → 주소 및 금리표 복사(Ctrl+C) → 상품 확인·등록 → 전체 검증 → GitHub 업로드",
                   wraplength=1100).pack(anchor="w",pady=(4,7))
         self.progress=tk.StringVar();ttk.Label(frame,textvariable=self.progress,style="Sub.TLabel").pack(anchor="w")
@@ -45,7 +48,12 @@ class AssistApp:
         self.list.pack(fill="x",pady=5)
         for sid in u.SOURCE_IDS:self.list.insert("","end",iid=sid,values=(h.LABELS[sid],"대기","0/"+str(len(u.SOURCE_KEYS[sid]))))
         self.list.bind("<<TreeviewSelect>>",self.selection)
+        self.auto_tab=tk.BooleanVar(value=True)
+        ttk.Checkbutton(left,text="자동 금리 탭 이동 (허용 시)",variable=self.auto_tab).pack(anchor="w",pady=3)
         self.button(left,"다음 미등록 상품 열기",self.next_open).pack(fill="x",pady=3)
+        self.button(left,"일반 브라우저로 열기",lambda:self.open_product(manual=True)).pack(fill="x",pady=3)
+        self.button(left,"새 검증 시작 (이전 자료 보관)",self.begin_review).pack(fill="x",pady=3)
+        self.button(left,"이전 금리와 동일 확인 후 다음",self.reuse).pack(fill="x",pady=3)
         self.button(left,"선택 상품 공식 페이지 열기",self.open_product).pack(fill="x",pady=3)
         self.button(left,"선택 상품 등록 취소",self.remove).pack(fill="x",pady=3)
         self.button(left,"새 작업 시작 (모두 초기화)",self.reset).pack(fill="x",pady=3)
@@ -93,6 +101,7 @@ class AssistApp:
         self.refresh();self.select(self.draft.next() or u.SOURCE_IDS[0])
         root.protocol("WM_DELETE_WINDOW",self.close)
         root.after(350,self.poll_clip)
+        root.after(150,self.poll_nav)
     def button(self,parent,label,cmd):
         b=ttk.Button(parent,text=label,command=cmd);self.action_buttons.append(b);return b
     def edited(self,event=None):
@@ -108,7 +117,7 @@ class AssistApp:
         self.bar["value"]=products
         for sid in u.SOURCE_IDS:
             d=self.draft.records.get(sid)
-            self.list.item(sid,values=(h.LABELS[sid],"등록" if d else "대기",f"{len(d['rows']) if d else 0}/{len(u.SOURCE_KEYS[sid])}"))
+            self.list.item(sid,values=(h.LABELS[sid],("변경" if q.row_changes(self.c,sid,d) else "동일") if d else "대기",f"{len(d['rows']) if d else 0}/{len(u.SOURCE_KEYS[sid])}"))
         self.summary.set("작업 공시일: "+(", ".join(sorted(dates)) if dates else "미등록")+"\n\n원본 클립보드 내용은 저장하지 않습니다. 등록한 금리 행만 로컬에 저장합니다.")
     def select(self,sid):
         if self.busy:return
@@ -121,7 +130,7 @@ class AssistApp:
         if ids and ids[0]!=self.active:self.set_active(ids[0])
     def set_active(self,sid):
         if self.active==sid:return
-        self.disarm();self.active=sid
+        self.stop_nav();self.disarm();self.active=sid
         self.loading=True
         self.title.set(f"{h.LABELS[sid]}  |  {u.SOURCE_CODES[sid]}  |  {len(u.SOURCE_KEYS[sid])}행")
         for widget in (self.url,self.date):widget.delete(0,"end")
@@ -145,14 +154,72 @@ class AssistApp:
         self.status.set("새로 복사한 내용만 인식합니다. 주소창 및 공개 금리표를 Ctrl+C 하세요.")
     def disarm(self):
         self.armed=False;self.capture.set("클립보드 감시 꺼짐")
-    def open_product(self):
-        if not self.active:return
-        # Opening a page does not access/read it programmatically. Clear previous input.
-        sid=self.active;self.active=None;self.set_active(sid);self.arm()
+    def stop_nav(self):
+        if self.nav_stop:self.nav_stop.set()
+        self.nav_token+=1
+    def manual_browser(self,sid):
         try:
             if not webbrowser.open(self.c["sources"][sid]["url"],new=2):
                 self.status.set("브라우저 열기 실패 — 직접 공식 URL을 여세요");self.disarm()
         except Exception:self.disarm();self.status.set("브라우저 실행 실패")
+    def open_product(self,manual=False):
+        if not self.active:return
+        self.stop_nav()
+        sid=self.active;self.active=None;self.set_active(sid);self.arm()
+        if manual or not self.auto_tab.get():
+            self.manual_browser(sid);return
+        token=self.nav_token;stop=threading.Event();self.nav_stop=stop
+        self.status.set("공식 자동 탐색 허용 여부 확인 중… 실패 시 일반 브라우저로 전환합니다.")
+        self.start_nav(token,sid,stop,0)
+    def start_nav(self,token,sid,stop,attempt):
+        if token!=self.nav_token or stop.is_set():return
+        if self.nav_thread and self.nav_thread.is_alive():
+            if attempt<40:
+                self.root.after(150,lambda:self.start_nav(token,sid,stop,attempt+1))
+            else:
+                self.manual_browser(sid)
+                self.status.set("이전 자동 브라우저 종료 대기 초과 — 일반 브라우저 이용")
+            return
+        self.nav_thread=threading.Thread(target=nav.navigate,args=(self.c,sid,stop,lambda ok,msg,url:self.nav_events.put((token,sid,ok,msg,url))),daemon=True)
+        self.nav_thread.start()
+    def poll_nav(self):
+        try:
+            while True:
+                token,sid,ok,msg,url=self.nav_events.get_nowait()
+                if token!=self.nav_token or sid!=self.active or self.busy:continue
+                if ok:
+                    # Only fill the verified actual URL; never mark product or date confirmed.
+                    if not self.url.get() and not self.text.get("1.0","end-1c"):
+                        self.url.insert(0,url)
+                    self.status.set(msg)
+                else:
+                    self.auto_tab.set(False)
+                    self.manual_browser(sid)
+                    self.status.set(msg+" 자동 탭 이동은 이번 실행에서 꺼졌습니다. Ctrl+F로 금리 및 이율을 찾으세요.")
+        except queue.Empty:pass
+        finally:self.root.after(150,self.poll_nav)
+    def begin_review(self):
+        self.disarm()
+        if self.restore_failed:
+            messagebox.showwarning("복구","저장 자료를 읽을 수 없습니다. 기존 새 작업 시작 버튼을 사용하세요.");return
+        if not messagebox.askyesno("새 검증","등록 자료를 보관한 뒤 새 검증을 시작합니다. 사이트와 이력은 수정하지 않습니다. 계속할까요?"):return
+        try:
+            q.begin_review(self.draft);self.refresh();self.active=None;self.select(u.SOURCE_IDS[0]);self.open_product()
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
+    def reuse(self):
+        self.disarm()
+        try:
+            if self.restore_failed:raise u.GuardError("새 작업 시작 필요")
+            sid=self.active
+            a.check_url(self.c,sid,self.url.get())
+            rec=q.previous_record(self.c,sid)
+            if not rec:raise u.GuardError("보관된 이전 상품 자료 없음 — 금리표 복사 후 등록하세요.")
+            lines=[f"{a.KEY_LABELS[r['row']]}: {r['basis_rate']} / {r['spread_rate']} / {r['official_discount']} / {r['lowest_rate']} / {r['highest_rate']}" for r in rec["rows"]]
+            question=f"{h.LABELS[sid]} · 공시일 {rec['date']}\n기준 / 가산 / 우대 / 최저 / 최고\n\n"+"\n".join(lines)+"\n\n공식 페이지를 직접 열어 상품, 조건, 공시일, 모든 숫자가 완전히 동일한 것을 확인했습니까? 하나라도 다르면 아니오를 누르고 새 금리표를 복사하세요."
+            if not messagebox.askyesno("공식 금리 동일 확인",question):return
+            self.draft.add(sid,q.confirm_unchanged(self.c,sid,rec,True))
+            self.refresh();self.next_open()
+        except Exception as e:messagebox.showerror("RATE GUARD",str(e))
     def next_open(self):
         sid=self.draft.next()
         if sid is None:self.status.set("8개 모두 등록했습니다. 전체 검증을 진행하세요.");return
@@ -220,7 +287,10 @@ class AssistApp:
             rec=self.record()
             if self.active in self.draft.records and not messagebox.askyesno("기존 등록 교체","선택 상품의 기존 등록을 교체할까요?"):return
             self.draft.add(self.active,rec)
-            self.refresh();self.status.set(f"{h.LABELS[self.active]} 등록 완료 — 수동 확인 자료")
+            self.refresh()
+            changes=q.row_changes(self.c,self.active,rec)
+            self.status.set(f"{h.LABELS[self.active]} 등록 완료 — "+("변경 "+str(len(changes))+"행" if changes else "사이트 기준·가산 동일"))
+            if changes:messagebox.showinfo("금리 변경 감지","\n".join(changes))
             self.confirm.set(False);self.first.set(False)
             if advance:self.next_open()
         except Exception as e:messagebox.showerror("RATE GUARD",str(e))
@@ -292,7 +362,7 @@ class AssistApp:
                 messagebox.showerror("RATE GUARD","검증 이후 데이터 변경 — 다시 검증하세요.");return
             detail="\n".join(f"{x['key']}: {x['before']} → {x['after']}" for x in v["changes"]) or "금리 값 변경 없음"
             self.show_compare(local["comparison"],"GitHub 업로드 전 금리 비교")
-            if messagebox.askyesno("GitHub 자동 업로드",f"수동 자료 29/29 · 공시일 {v['date']}\n변경 {len(v['changes'])}개\n\n{detail}\n\n금리가 같으면 검증 시각만 갱신합니다(동일 분 중복 방지).\n검증된 자료를 기존 kb/main에 자동 커밋 및 Push하시겠습니까?"):
+            if messagebox.askyesno("GitHub 자동 업로드",f"저장/직접 확인 자료 산술 검증 29/29 · 공시일 {v['date']}\n(공식 온라인 자동 검증 아님)\n변경 {len(v['changes'])}개\n\n{detail}\n\n금리가 같으면 검증 시각만 갱신합니다(동일 분 중복 방지).\n검증된 자료를 기존 kb/main에 자동 커밋 및 Push하시겠습니까?"):
                 self.job(lambda:p.publish(path,plan),self.done)
             else:self.status.set("업로드 취소 — 사이트 수정 없음")
         self.job(lambda:p.prepare(path,refresh_status=True),confirmed)
@@ -301,16 +371,26 @@ class AssistApp:
         messagebox.showinfo("GitHub 결과",result["message"]+("\n"+result["commit"] if result.get("commit") else ""))
     def close(self):
         if self.busy:messagebox.showwarning("처리 중","Git 작업 종료 후 닫아 주세요.")
-        else:self.disarm();self.root.destroy()
+        else:self.stop_nav();self.disarm();self.root.destroy()
 
 def main():
     a.FOLDER.mkdir(parents=True,exist_ok=True)
-    try:a.LOCK.mkdir()
-    except FileExistsError:
-        root=tk.Tk();root.withdraw()
-        messagebox.showerror("SMART ASSIST","다른 SMART ASSIST가 실행 중이거나 이전 비정상 종료 상태입니다. README를 확인하세요.")
-        root.destroy();return 2
+    lock=q.SessionLock();bridge=q.LegacyBridge()
+    root=tk.Tk();root.withdraw()
     try:
-        root=tk.Tk();AssistApp(root);root.mainloop();return 0
-    finally:a.LOCK.rmdir()
+        lock.acquire()
+        # A v1.4 empty directory has no owner data. Never assume it is stale.
+        if a.LOCK.is_dir() and not any(a.LOCK.iterdir()):
+            if not messagebox.askyesno("이전 잠금 복구","v1.4 이전 잠금이 남아 있습니다. 이전 SMART ASSIST 및 Git 작업이 모두 종료됐음을 직접 확인한 경우에만 예를 눌러 복구하세요."):
+                return 2
+            bridge.acquire(allow_empty=True)
+        else:bridge.acquire()
+        app=AssistApp(root)
+        if bridge.recovered:app.status.set("이전 비정상 종료 잠금 복구 완료. 기존 등록 자료 유지.")
+        root.deiconify();root.mainloop();return 0
+    except u.GuardError as e:messagebox.showerror("SMART QUICK UPDATE",str(e));return 2
+    finally:
+        bridge.close();lock.close()
+        try:root.destroy()
+        except tk.TclError:pass
 if __name__=="__main__":sys.exit(main())

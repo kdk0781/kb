@@ -1,4 +1,4 @@
-"""v1.4 SMART ASSIST: user-copied public disclosure, never automated KB access."""
+"""v1.5 SMART QUICK UPDATE: user-confirmed public disclosures."""
 import copy
 import hashlib
 import json
@@ -186,10 +186,11 @@ def comparison(c,records,old=None):
 def preview(draft,path=None,report_path=None):
     report_path=Path(report_path or REPORT)
     count,rows=draft.progress()
-    report={"version":"1.4","source_mode":"manual_csv","state":"blocked",
+    report={"version":"1.5","source_mode":"manual_csv","state":"blocked",
             "source_count":count,"expected_sources":8,"observed_add_fields":rows,
             "checked_at":u.now().isoformat(timespec="seconds"),"expected_fields":29,
-            "manual_validated_fields":0,"official_online_validated_fields":0}
+            "manual_validated_fields":0,"official_online_validated_fields":0,
+            "source_confirmed_at":{sid:record["confirmed_at"] for sid,record in draft.records.items()}}
     try:
         path=draft.csv(path)
         result=h.preflight(path)
